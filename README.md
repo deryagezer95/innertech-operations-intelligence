@@ -134,3 +134,6 @@ The next product direction is **Manufacturing Operations Intelligence**: an inte
 
 The architecture and staged development target are documented in [Product Architecture](docs/product-architecture.md). This is a roadmap, not a statement that these capabilities are already implemented.
 
+## Market positioning and commercial model
+
+The market-positioning hypothesis, founder-led business risks, adoption-friction strategy and proposed pricing structure are documented in [Market Positioning and Commercial Model](docs/market-positioning-and-commercial-model.md). Pricing is not finalized; it must be validated against customer value, onboarding effort and operating costs.
