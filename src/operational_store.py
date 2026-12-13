@@ -63,10 +63,13 @@ class ImportSaveResult:
 class OperationalStore:
     """SQLite persistence for the first canonical order-import slice.
 
-    Company and site records must exist before an import can be saved. A
-    successful import is committed as one transaction. Existing canonical
-    records are reused only when every persisted field matches; changed values
-    raise a conflict rather than silently overwriting business data.
+    Company and site records must exist before an import can be saved. Every
+    import requires an explicit master-resolution plan. Approved links are
+    applied to order/customer and line/product relationships; alternate codes
+    are retained as company-scoped aliases. Import rows, alias changes and
+    resolution audit records commit atomically. Existing canonical masters are
+    never silently overwritten, and changed stored order/line values raise a
+    conflict.
 
     The operational schema uses its own version table instead of SQLite's
     PRAGMA user_version, so this database can also contain mapping-profile
