@@ -584,3 +584,78 @@ class GoodsReceiptLine:
     def __post_init__(self) -> None:
         _require_positive(self.received_qty, "received_qty")
         _require_text(self.uom, "uom")
+
+
+@dataclass(frozen=True)
+class SourceSystem:
+    company_id: UUID
+    name: str
+    system_type: str
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.name, "name")
+        _require_text(self.system_type, "system_type")
+
+
+@dataclass(frozen=True)
+class MappingProfile:
+    company_id: UUID
+    name: str
+    version: int
+    mapping_definition: tuple[tuple[str, str], ...]
+    source_system_id: UUID | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.name, "name")
+        if self.version <= 0:
+            raise ValueError("version must be greater than zero.")
+        if not self.mapping_definition:
+            raise ValueError("mapping_definition cannot be empty.")
+
+        source_fields: set[str] = set()
+        for source_field, canonical_field in self.mapping_definition:
+            _require_text(source_field, "source_field")
+            _require_text(canonical_field, "canonical_field")
+            normalized_source = source_field.strip().casefold()
+            if normalized_source in source_fields:
+                raise ValueError("mapping_definition contains duplicate source fields.")
+            source_fields.add(normalized_source)
+
+
+@dataclass(frozen=True)
+class ImportBatch:
+    company_id: UUID
+    source_file_name: str
+    checksum: str
+    status: str
+    imported_at: datetime
+    source_system_id: UUID | None = None
+    mapping_profile_id: UUID | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.source_file_name, "source_file_name")
+        _require_text(self.checksum, "checksum")
+        _require_text(self.status, "status")
+        _require_aware_datetime(self.imported_at, "imported_at")
+
+
+@dataclass(frozen=True)
+class SourceRecord:
+    import_batch_id: UUID
+    row_number: int
+    raw_payload: str
+    sheet_name: str | None = None
+    source_record_key: str | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        if self.row_number <= 0:
+            raise ValueError("row_number must be greater than zero.")
+        _require_text(self.raw_payload, "raw_payload")
+        if self.sheet_name is not None:
+            _require_text(self.sheet_name, "sheet_name")
+        if self.source_record_key is not None:
+            _require_text(self.source_record_key, "source_record_key")
