@@ -244,3 +244,16 @@ def test_rejects_excel_values_beyond_selected_header_columns(tmp_path):
 
     with pytest.raises(SourceRowReaderError, match="beyond the selected header columns"):
         read_source_rows(path, header_row=1)
+
+
+
+def test_requires_explicit_sheet_for_multi_sheet_workbook(tmp_path):
+    path = tmp_path / "multi.xlsx"
+    workbook = Workbook()
+    workbook.active.title = "Orders"
+    workbook.create_sheet("Products")
+    workbook.save(path)
+    workbook.close()
+
+    with pytest.raises(SourceRowReaderError, match="must be selected"):
+        read_source_rows(path, header_row=1)
