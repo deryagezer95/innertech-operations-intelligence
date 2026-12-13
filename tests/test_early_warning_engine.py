@@ -1,7 +1,7 @@
 from datetime import date
 
-from order_model import Order
 from early_warning_engine import evaluate_early_warning
+from order_model import Order
 
 
 def create_order(estimated_date, delivery_date, status="In Progress"):
@@ -17,26 +17,17 @@ def create_order(estimated_date, delivery_date, status="In Progress"):
 
 
 def test_detects_delay_risk():
-    order = create_order(
-        date(2026, 11, 24),
-        date(2026, 11, 21)
-    )
+    order = create_order(date(2026, 11, 24), date(2026, 11, 21))
     assert evaluate_early_warning(order) == "DELAY_RISK"
 
 
 def test_detects_low_buffer():
-    order = create_order(
-        date(2026, 11, 21),
-        date(2026, 11, 21)
-    )
+    order = create_order(date(2026, 11, 21), date(2026, 11, 21))
     assert evaluate_early_warning(order) == "LOW_BUFFER"
 
 
 def test_detects_on_track():
-    order = create_order(
-        date(2026, 11, 18),
-        date(2026, 11, 21)
-    )
+    order = create_order(date(2026, 11, 18), date(2026, 11, 21))
     assert evaluate_early_warning(order) == "ON_TRACK"
 
 
@@ -46,9 +37,10 @@ def test_detects_missing_estimated_date():
 
 
 def test_completed_order():
-    order = create_order(
-        None,
-        date(2026, 11, 21),
-        status="Completed"
-    )
+    order = create_order(None, date(2026, 11, 21), status="Completed")
+    assert evaluate_early_warning(order) == "COMPLETED"
+
+
+def test_completed_status_is_case_and_space_insensitive():
+    order = create_order(None, date(2026, 11, 21), status=" completed ")
     assert evaluate_early_warning(order) == "COMPLETED"
