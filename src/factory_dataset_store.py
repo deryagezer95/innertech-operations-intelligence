@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid5
@@ -12,6 +12,7 @@ import sqlite3
 from domain_models import ImportBatch, SourceRecord
 from factory_dataset_adapter import FactoryDataset, FactorySourceRow
 from domain_models import (
+    CalendarException,
     DowntimeEvent,
     GoodsReceipt,
     GoodsReceiptLine,
@@ -25,7 +26,9 @@ from domain_models import (
     PurchaseOrderLine,
     Routing,
     RoutingOperation,
+    Shift,
     Supplier,
+    WorkCalendar,
     WorkCenter,
     WorkOrderOperation,
 )
@@ -1087,6 +1090,89 @@ class FactoryDatasetStore(OperationalStore):
                 planned_finish=datetime.fromisoformat(row["planned_finish"]) if row["planned_finish"] else None,
                 actual_start=datetime.fromisoformat(row["actual_start"]) if row["actual_start"] else None,
                 actual_finish=datetime.fromisoformat(row["actual_finish"]) if row["actual_finish"] else None,
+            )
+            for row in rows
+        )
+
+    def list_work_calendars_for_company(
+        self, company_id: UUID
+    ) -> tuple[WorkCalendar, ...]:
+        """Read work calendars through their owning company's sites."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT c.id, c.site_id, c.name, c.timezone
+            FROM work_calendars c
+            JOIN sites s ON s.id = c.site_id
+            WHERE s.company_id = ?
+            ORDER BY s.code_key, c.name
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            WorkCalendar(
+                id=UUID(row["id"]), site_id=UUID(row["site_id"]),
+                name=row["name"], timezone=row["timezone"],
+            )
+            for row in rows
+        )
+
+    def list_shifts_for_company(
+        self, company_id: UUID
+    ) -> tuple[Shift, ...]:
+        """Read recurring shifts through their owning company's calendars."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT sh.id, sh.work_calendar_id, sh.name, sh.weekday,
+                   sh.start_local_time, sh.end_local_time,
+                   sh.effective_from, sh.effective_to
+            FROM shifts sh
+            JOIN work_calendars c ON c.id = sh.work_calendar_id
+            JOIN sites s ON s.id = c.site_id
+            WHERE s.company_id = ?
+            ORDER BY sh.weekday, sh.start_local_time, sh.id
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            Shift(
+                id=UUID(row["id"]),
+                work_calendar_id=UUID(row["work_calendar_id"]),
+                name=row["name"], weekday=row["weekday"],
+                start_local_time=time.fromisoformat(row["start_local_time"]),
+                end_local_time=time.fromisoformat(row["end_local_time"]),
+                effective_from=date.fromisoformat(row["effective_from"]),
+                effective_to=date.fromisoformat(row["effective_to"])
+                if row["effective_to"] else None,
+            )
+            for row in rows
+        )
+
+    def list_calendar_exceptions_for_company(
+        self, company_id: UUID
+    ) -> tuple[CalendarException, ...]:
+        """Read calendar exceptions through their owning company's calendars."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT e.id, e.work_calendar_id, e.start_at, e.end_at,
+                   e.exception_type, e.reason
+            FROM calendar_exceptions e
+            JOIN work_calendars c ON c.id = e.work_calendar_id
+            JOIN sites s ON s.id = c.site_id
+            WHERE s.company_id = ?
+            ORDER BY e.start_at, e.id
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            CalendarException(
+                id=UUID(row["id"]),
+                work_calendar_id=UUID(row["work_calendar_id"]),
+                start_at=datetime.fromisoformat(row["start_at"]),
+                end_at=datetime.fromisoformat(row["end_at"]),
+                exception_type=row["exception_type"], reason=row["reason"],
             )
             for row in rows
         )
