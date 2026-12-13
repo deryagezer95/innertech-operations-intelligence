@@ -209,13 +209,15 @@ Do not build every entity at once. Implement the model in verified slices while 
 - [x] CSV/TSV/XLSX structure inspection and per-sheet mapping suggestions.
 - [x] Explicit mapping confirmation validation and MappingProfile construction.
 - [x] Local SQLite persistence for confirmed mapping profiles, with company-scoped reads and version uniqueness.
-- [ ] Persistent storage for operational canonical records, canonical-record imports, idempotency and reproducible import orchestration.
+- [x] Read all rows from one selected worksheet with original row-number provenance.
+- [x] First sales-order import slice: Customer, Product, SalesOrder and SalesOrderLine construction, row-level validation and ImportBatch/SourceRecord creation in memory.
+- [ ] Persistent storage for operational canonical records and import batches, existing-master resolution, duplicate-import reconciliation and complete reproducible import orchestration.
 
 ## 8. Explicit compatibility rule
 
 The existing src/order_model.py and CSV loader are part of the first working prototype. Do not replace or rename them as part of the first domain-model commit.
 
-Introduce the new canonical model alongside the existing code. Add adapters and migrate one analysis slice at a time. Keep the original order-to-delivery tests green throughout the transition; add domain-model tests before connecting the new model to the reporting engine. The current branch had 228 passing tests at the most recent user-run checkpoint, before the SQLite mapping-profile store tests were added.
+Introduce the new canonical model alongside the existing code. Add adapters and migrate one analysis slice at a time. Keep the original order-to-delivery tests green throughout the transition; add domain-model tests before connecting the new model to the reporting engine. The current branch had 247 passing tests at the most recent user-run checkpoint, before the source-row reader and sales-order importer tests were added.
 
 ## 9. Current implementation status
 
@@ -231,8 +233,8 @@ The repository retains the original single-order CSV loader, rule-based delivery
 - GoodsReceipt and GoodsReceiptLine for partial supplier deliveries.
 - SourceSystem, MappingProfile, ImportBatch and SourceRecord for source lineage.
 
-The user-run test suite last reported 228 passing tests before the SQLite mapping-profile store tests were added. The canonical operational models remain in-memory; the new SQLite persistence currently applies only to confirmed MappingProfile records. These tests do not establish that operational records are persisted, cross-record relationships are enforced, or analyses are operational.
+The user-run test suite last reported 247 passing tests before the source-row reader and sales-order importer tests were added. The canonical operational models and the first sales-order import result remain in-memory; SQLite persistence currently applies only to confirmed MappingProfile records. These tests do not establish that operational records are persisted, cross-record relationships are enforced, or analyses are operational.
 
-Implemented alongside the canonical models: structural inspection of CSV, TSV and multi-sheet XLSX files; deterministic English/Turkish column-mapping suggestions; per-worksheet mapping previews; explicit confirmation validation; and local SQLite persistence for confirmed mapping profiles. Still not implemented: user-facing mapping confirmation UI, persistent storage for operational records, normalized record import, import deduplication and reconciliation, synthetic end-to-end factory dataset, production-flow/capacity/material intelligence engines, manager-facing application and production-grade access/security controls.
+Implemented alongside the canonical models: structural inspection of CSV, TSV and multi-sheet XLSX files; deterministic English/Turkish column-mapping suggestions; per-worksheet mapping previews; explicit confirmation validation; local SQLite persistence for confirmed mapping profiles; full selected-worksheet row reading; and a first sales-order import adapter that validates rows and creates in-memory canonical records with source provenance. Still not implemented: user-facing mapping/import UI, persistent storage for operational records and import batches, existing-master resolution, duplicate-import reconciliation, synthetic end-to-end factory dataset, production-flow/capacity/material intelligence engines, manager-facing application and production-grade access/security controls.
 
 This document is the v1 design contract and an implementation status snapshot. Model availability must not be confused with a complete operational capability.
