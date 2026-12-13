@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid5
 
