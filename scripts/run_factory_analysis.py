@@ -4,14 +4,20 @@ from __future__ import annotations
 import argparse
 import hashlib
 import sqlite3
+import sys
 from datetime import date
 from pathlib import Path
 from typing import Sequence
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SOURCE_DIRECTORY = PROJECT_ROOT / "src"
+if str(SOURCE_DIRECTORY) not in sys.path:
+    sys.path.insert(0, str(SOURCE_DIRECTORY))
+
 from factory_analysis import analyze_factory, load_factory_analysis_input
 from factory_dataset_adapter import load_factory_dataset
 from factory_dataset_store import FactoryDatasetStore
-from factory_dataset_store import OperationalStoreError
+from operational_store import OperationalStoreError
 from factory_report_formatter import format_factory_analysis_report
 
 
@@ -42,13 +48,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--workbook",
         type=Path,
-        default=Path("data/demo_factory.xlsx"),
+        default=PROJECT_ROOT / "data" / "demo_factory.xlsx",
         help="Reference-factory XLSX workbook (default: data/demo_factory.xlsx).",
     )
     parser.add_argument(
         "--database",
         type=Path,
-        default=Path("data/innertech.db"),
+        default=PROJECT_ROOT / "data" / "innertech.db",
         help="Local SQLite database (default: data/innertech.db).",
     )
     parser.add_argument(
