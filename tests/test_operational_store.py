@@ -742,17 +742,18 @@ def test_reimport_requires_the_same_resolved_master_targets(tmp_path):
             external_code="C-OTHER",
             name="Adana Makine",
         )
-        store._insert_or_verify(
-            "customers",
-            {
-                "id": str(different_customer.id),
-                "company_id": str(different_customer.company_id),
-                "external_code": different_customer.external_code,
-                "external_code_key": store._key(different_customer.external_code),
-                "name": different_customer.name,
-                "active": int(different_customer.active),
-            },
-        )
+        with store._connection:
+            store._insert_or_verify(
+                "customers",
+                {
+                    "id": str(different_customer.id),
+                    "company_id": str(different_customer.company_id),
+                    "external_code": different_customer.external_code,
+                    "external_code_key": store._key(different_customer.external_code),
+                    "name": different_customer.name,
+                    "active": int(different_customer.active),
+                },
+            )
         changed_preview = store.preview_master_resolution(original)
         customer_choice = MasterResolutionChoice(
             "customer",
