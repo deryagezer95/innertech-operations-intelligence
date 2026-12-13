@@ -315,9 +315,9 @@ with FactoryDatasetStore("data/innertech.db") as store:
     balances = store.list_inventory_balances_for_company(company_id)
 ```
 
-These APIs return the canonical dataclasses and scope queries through the owning company. Four readback tests cover reopening the database, relationship/decimal preservation and unknown-company isolation. These methods are still under local test verification.
+These APIs return canonical dataclasses and enforce company scope through the owning company/site relationships. Readback tests cover database reopening, relationship and Decimal preservation, calendar/shift persistence, and unknown-company isolation; the user confirmed 376 tests passed after this readback phase.
 
-## Initial production-flow and material-availability analysis
+## Initial production-flow, material and capacity analysis
 
 The first read-only analysis slice runs against persisted records, not directly against the workbook:
 
