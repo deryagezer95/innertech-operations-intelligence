@@ -281,9 +281,10 @@ def build_master_resolution_preview(
     """Compare imported masters with one company's persisted master records.
 
     Matching is deterministic and intentionally conservative: exact normalized
-    customer code or name; exact normalized product SKU or exact product
-    name/type/base-unit combination. No fuzzy matching or automatic linking
-    occurs. Every imported master still requires an explicit choice.
+    customer primary code, approved customer-code alias or name; exact normalized
+    product primary SKU, approved SKU alias or exact product name/type/base-unit
+    combination. No fuzzy matching or automatic linking occurs. Every imported
+    master still requires an explicit choice.
     """
     if not isinstance(import_result, SalesOrderImportResult):
         raise TypeError("import_result must be a SalesOrderImportResult instance.")
