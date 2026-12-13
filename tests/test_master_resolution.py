@@ -190,6 +190,49 @@ def test_exact_customer_code_candidate_is_ranked_before_name_only_candidate(tmp_
     assert preview.customers[0].candidates[0].existing_id == code_match.id
 
 
+def test_existing_customer_and_product_aliases_are_recognized_as_code_matches(tmp_path):
+    existing_customer = Customer(
+        id=UUID(int=5180),
+        company_id=COMPANY_ID,
+        external_code="C-MAIN",
+        name="Adana Makine",
+    )
+    existing_product = Product(
+        id=UUID(int=5181),
+        company_id=COMPANY_ID,
+        sku="P-MAIN",
+        name="Pump",
+        product_type="finished_good",
+        base_uom="EA",
+    )
+    imported = make_import(
+        tmp_path,
+        customer_code="C-ALIAS",
+        sku="P-ALIAS",
+    )
+
+    preview = build_master_resolution_preview(
+        imported,
+        existing_customers=(existing_customer,),
+        existing_products=(existing_product,),
+        customer_aliases={existing_customer.id: ("C-ALIAS",)},
+        product_aliases={existing_product.id: ("P-ALIAS",)},
+    )
+
+    customer_candidate = preview.customers[0].candidates[0]
+    product_candidate = preview.products[0].candidates[0]
+    assert customer_candidate.match_reasons == (
+        "external_code_alias_match",
+        "name_match",
+    )
+    assert product_candidate.match_reasons == (
+        "sku_alias_match",
+        "product_identity_match",
+    )
+    assert customer_candidate.has_code_match is True
+    assert product_candidate.has_code_match is True
+
+
 def test_product_matches_by_exact_sku_and_reports_name_conflict(tmp_path):
     existing = Product(
         id=UUID(int=5120),
