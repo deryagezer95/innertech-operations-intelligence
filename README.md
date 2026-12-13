@@ -257,6 +257,24 @@ The generator writes `data/demo_factory.xlsx`. It uses dates relative to the gen
 
 This dataset is not, by itself, evidence that production, capacity or material analysis engines have been implemented. Those engines must be built and verified separately.
 
+## Run the end-to-end factory analysis demo
+
+After installing dependencies and generating the synthetic workbook, run the complete local analysis flow:
+
+```powershell
+python scripts/run_factory_analysis.py
+```
+
+The command validates the 31-sheet reference workbook, converts its records to canonical entities, persists the dataset transactionally in local SQLite, then runs production-flow, material-availability and seven-day work-center capacity analysis. It prints a management-oriented report with evidence counts and data-coverage warnings. By default it reads `data/demo_factory.xlsx` and writes to `data/innertech.db`.
+
+Use explicit paths and dates when needed:
+
+```powershell
+python scripts/run_factory_analysis.py --workbook data/demo_factory.xlsx --database data/factory-demo.db --analysis-date 2026-12-13 --planning-start 2026-12-14 --horizon-days 7
+```
+
+An identical source-file checksum is recognized as an already-imported dataset. The CLI is currently a local synthetic-reference-workbook demo, not yet a general customer workbook onboarding interface or a multi-user service.
+
 ## Inspect the synthetic factory workbook
 
 After generating the reference workbook, the read-only structural and relationship validator can be called from Python:
