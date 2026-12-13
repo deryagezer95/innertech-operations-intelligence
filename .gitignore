@@ -225,3 +225,6 @@ __marimo__/
 *.db-wal
 *.sqlite-shm
 *.sqlite-wal
+
+# Locally generated synthetic reference workbook
+data/demo_factory.xlsx
