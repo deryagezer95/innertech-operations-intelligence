@@ -119,7 +119,7 @@ def _read_delimited(
                 try:
                     dialect = csv.Sniffer().sniff(
                         header_sample,
-                        delimiters=",;\\t|",
+                        delimiters=",;\t|",
                     )
                 except csv.Error:
                     dialect = csv.excel
@@ -324,7 +324,7 @@ def read_source_rows(
     return _read_delimited(
         path,
         header_row=header_row,
-        delimiter="\\t" if extension == ".tsv" else None,
+        delimiter="\t" if extension == ".tsv" else None,
     )
 
 
