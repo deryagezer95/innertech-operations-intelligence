@@ -1,79 +1,60 @@
 from datetime import date, timedelta
-from order_model import Order
+
 from action_queue import build_action_queue
-def  test_most_delayed_order_comes_first():
-    order1 = Order(
-        order_id="TEST-001",
+from order_model import Order
+
+
+TODAY = date(2026, 12, 13)
+
+
+def make_order(order_id, delivery_date, status="In Progress", estimated_date=None):
+    return Order(
+        order_id=order_id,
         customer="Test Customer",
         product="Test Product",
         quantity=10,
-        delivery_date=date.today() - timedelta(days=10),
-        status="In Progress"
+        delivery_date=delivery_date,
+        status=status,
+        estimated_completion_date=estimated_date,
     )
-    order2 = Order(
-        order_id="TEST-002",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today() - timedelta(days=3),
-        status="In Progress"
-    )
-    action_queue = build_action_queue([order1, order2])
-    assert action_queue[0][0].order_id == "TEST-001"
+
+
+def test_most_delayed_immediate_action_comes_first():
+    order_10_days_late = make_order("TEST-001", TODAY - timedelta(days=10))
+    order_7_days_late = make_order("TEST-002", TODAY - timedelta(days=7))
+    queues = build_action_queue([order_7_days_late, order_10_days_late], today=TODAY)
+    assert queues[0][0].order_id == "TEST-001"
+
+
 def test_most_delayed_review_order_comes_first():
-    order1 = Order(
-        order_id="TEST-003",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today() - timedelta(days=6),
-        status="In Progress"
-    )
-    order2 = Order(
-        order_id="TEST-004",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today() - timedelta(days=3),
-        status="In Progress"
-    )
-    action_queue = build_action_queue([order1, order2])
-    assert action_queue[1][0].order_id == "TEST-003"
+    order_6_days_late = make_order("TEST-003", TODAY - timedelta(days=6))
+    order_3_days_late = make_order("TEST-004", TODAY - timedelta(days=3))
+    queues = build_action_queue([order_3_days_late, order_6_days_late], today=TODAY)
+    assert queues[1][0].order_id == "TEST-003"
+
+
 def test_nearest_monitor_order_comes_first():
-    order1 = Order(
-        order_id="TEST-005",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today() + timedelta(days=2),
-        status="In Progress"
+    order_due_2_days = make_order(
+        "TEST-005", TODAY + timedelta(days=2), estimated_date=TODAY
     )
-    order2 = Order(
-        order_id="TEST-006",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today() + timedelta(days=10),
-        status="In Progress"
+    order_due_10_days = make_order(
+        "TEST-006", TODAY + timedelta(days=10), estimated_date=TODAY + timedelta(days=8)
     )
-    action_queue = build_action_queue([order1, order2])
-    assert action_queue[2][0].order_id == "TEST-005"
+    queues = build_action_queue([order_due_10_days, order_due_2_days], today=TODAY)
+    assert queues[2][0].order_id == "TEST-005"
+
+
 def test_completed_order_goes_to_no_action_required():
-    order1 = Order(
-        order_id="TEST-007",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today(),
-        status="Completed"
+    completed = make_order("TEST-007", TODAY, status="Completed")
+    queues = build_action_queue([completed], today=TODAY)
+    assert queues[3][0].order_id == "TEST-007"
+
+
+def test_missing_estimate_goes_to_data_check_queue():
+    missing_estimate = make_order(
+        "TEST-008",
+        TODAY + timedelta(days=5),
+        estimated_date=None,
     )
-    order2 = Order(
-        order_id="TEST-008",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today() - timedelta(days=3),
-        status="in progress"
-    )
-    action_queue = build_action_queue([order1, order2])
-    assert action_queue[3][0].order_id == "TEST-007"
+    queues = build_action_queue([missing_estimate], today=TODAY)
+    assert queues[4][0].order_id == "TEST-008"
