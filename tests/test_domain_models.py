@@ -13,6 +13,8 @@ from domain_models import (
     SalesOrder,
     SalesOrderLine,
     Site,
+    Machine,
+    WorkCenter,
 )
 
 
