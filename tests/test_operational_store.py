@@ -170,7 +170,7 @@ def save_with_default_plan(store, imported):
                 )
             )
     plan = build_master_resolution_plan(preview, tuple(choices))
-    return save_with_default_plan(store, imported, resolution_plan=plan)
+    return store.save_import(imported, resolution_plan=plan)
 
 
 def test_saves_company_and_site_and_reads_them_after_reopen(tmp_path):
@@ -404,34 +404,32 @@ def test_failed_import_rolls_back_new_rows_inserted_before_later_conflict(tmp_pa
         assert len(store.list_import_batches_for_company(COMPANY_ID)) == 1
 
 
-def test_conflicting_customer_master_data_is_rejected(tmp_path):
+def test_explicit_customer_link_keeps_existing_master_data_unchanged(tmp_path):
     original = make_import(tmp_path, customer_name="Adana Makine")
     changed = make_import(tmp_path, customer_name="Different Customer")
 
     with OperationalStore(tmp_path / "operational.db") as store:
         prepare_store(store)
         save_with_default_plan(store, original)
+        saved = save_with_default_plan(store, changed)
 
-        with pytest.raises(OperationalStoreConflictError, match="customers"):
-            save_with_default_plan(store, changed)
-
+        assert saved.status == "saved"
         assert store.list_customers_for_company(COMPANY_ID)[0].name == "Adana Makine"
-        assert len(store.list_import_batches_for_company(COMPANY_ID)) == 1
+        assert len(store.list_import_batches_for_company(COMPANY_ID)) == 2
 
 
-def test_conflicting_product_master_data_is_rejected(tmp_path):
+def test_explicit_product_link_keeps_existing_master_data_unchanged(tmp_path):
     original = make_import(tmp_path, product_name="Pump")
     changed = make_import(tmp_path, product_name="Valve")
 
     with OperationalStore(tmp_path / "operational.db") as store:
         prepare_store(store)
         save_with_default_plan(store, original)
+        saved = save_with_default_plan(store, changed)
 
-        with pytest.raises(OperationalStoreConflictError, match="products"):
-            save_with_default_plan(store, changed)
-
+        assert saved.status == "saved"
         assert store.list_products_for_company(COMPANY_ID)[0].name == "Pump"
-        assert len(store.list_import_batches_for_company(COMPANY_ID)) == 1
+        assert len(store.list_import_batches_for_company(COMPANY_ID)) == 2
 
 
 def test_import_requires_company_and_site_to_be_previously_saved(tmp_path):
