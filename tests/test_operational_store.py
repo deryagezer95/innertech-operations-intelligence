@@ -775,6 +775,34 @@ def test_reimport_requires_the_same_resolved_master_targets(tmp_path):
         with pytest.raises(OperationalStoreConflictError, match="different master-resolution targets"):
             store.save_import(original, resolution_plan=changed_plan)
 
+def test_legacy_import_without_resolution_audit_is_verified_and_backfilled(tmp_path):
+    imported = make_import(tmp_path)
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        first = save_with_default_plan(store, imported)
+        assert first.status == "saved"
+
+        with store._connection:
+            store._connection.execute(
+                "DELETE FROM import_master_resolutions WHERE import_batch_id = ?",
+                (str(imported.import_batch.id),),
+            )
+
+        repeated = save_with_default_plan(store, imported)
+        audit = store.list_master_resolutions_for_batch(
+            imported.import_batch.id,
+            company_id=COMPANY_ID,
+        )
+
+        assert repeated.status == "already_imported"
+        assert len(audit) == 2
+        assert {item.resolved_entity_id for item in audit} == {
+            imported.customers[0].id,
+            imported.products[0].id,
+        }
+
+
 def test_store_builds_read_only_master_resolution_preview_from_persisted_masters(tmp_path):
     existing_import = make_import(tmp_path)
     incoming_import = make_import(
