@@ -471,3 +471,116 @@ class MaterialRequirement:
             raise ValueError("allocated_qty cannot exceed required_qty.")
         _require_text(self.uom, "uom")
         _require_aware_datetime(self.required_at, "required_at")
+
+
+@dataclass(frozen=True)
+class InventoryLocation:
+    site_id: UUID
+    code: str
+    name: str
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.code, "code")
+        _require_text(self.name, "name")
+
+
+@dataclass(frozen=True)
+class InventoryBalance:
+    material_id: UUID
+    inventory_location_id: UUID
+    on_hand_qty: Decimal
+    reserved_qty: Decimal
+    uom: str
+    as_of_at: datetime
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_non_negative(self.on_hand_qty, "on_hand_qty")
+        _require_non_negative(self.reserved_qty, "reserved_qty")
+        if self.reserved_qty > self.on_hand_qty:
+            raise ValueError("reserved_qty cannot exceed on_hand_qty.")
+        _require_text(self.uom, "uom")
+        _require_aware_datetime(self.as_of_at, "as_of_at")
+        if self.as_of_at is None:
+            raise ValueError("as_of_at is required.")
+
+    @property
+    def available_qty(self) -> Decimal:
+        """Return stock available after existing reservations."""
+        return self.on_hand_qty - self.reserved_qty
+
+
+@dataclass(frozen=True)
+class Supplier:
+    company_id: UUID
+    supplier_code: str
+    name: str
+    active: bool = True
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.supplier_code, "supplier_code")
+        _require_text(self.name, "name")
+
+
+@dataclass(frozen=True)
+class PurchaseOrder:
+    company_id: UUID
+    site_id: UUID
+    supplier_id: UUID
+    po_number: str
+    order_date: date
+    status: str
+    currency: str
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.po_number, "po_number")
+        _require_text(self.status, "status")
+        if not _CURRENCY_PATTERN.fullmatch(self.currency):
+            raise ValueError("currency must be a 3-letter uppercase currency code.")
+
+
+@dataclass(frozen=True)
+class PurchaseOrderLine:
+    purchase_order_id: UUID
+    line_number: int
+    material_id: UUID
+    ordered_qty: Decimal
+    uom: str
+    promised_date: date | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        if self.line_number <= 0:
+            raise ValueError("line_number must be greater than zero.")
+        _require_positive(self.ordered_qty, "ordered_qty")
+        _require_text(self.uom, "uom")
+
+
+@dataclass(frozen=True)
+class GoodsReceipt:
+    purchase_order_id: UUID
+    received_at: datetime
+    supplier_document_number: str | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_aware_datetime(self.received_at, "received_at")
+        if self.supplier_document_number is not None:
+            _require_text(self.supplier_document_number, "supplier_document_number")
+
+
+@dataclass(frozen=True)
+class GoodsReceiptLine:
+    goods_receipt_id: UUID
+    purchase_order_line_id: UUID
+    inventory_location_id: UUID
+    received_qty: Decimal
+    uom: str
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_positive(self.received_qty, "received_qty")
+        _require_text(self.uom, "uom")
