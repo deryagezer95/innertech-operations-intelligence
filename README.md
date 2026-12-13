@@ -241,7 +241,7 @@ The market-positioning hypothesis, founder-led business risks, adoption-friction
 
 ## Canonical manufacturing data model
 
-The v1 entities, relationships, units, time rules, data lineage, validation rules and incremental implementation slices are documented in [Canonical Manufacturing Data Model](docs/domain-model-v1.md). Python dataclass models for the manufacturing entities are implemented. A reference-factory workbook can be converted to canonical records and persisted transactionally in local SQLite, with company-scoped readback APIs. The first rule-based production-flow and material-availability analysis slice is now implemented; capacity/bottleneck analysis, a general customer-file onboarding workflow and the manager-facing application remain in development.
+The v1 entities, relationships, units, time rules, data lineage, validation rules and incremental implementation slices are documented in [Canonical Manufacturing Data Model](docs/domain-model-v1.md). Python dataclass models for the manufacturing entities are implemented. A reference-factory workbook can be converted to canonical records and persisted transactionally in local SQLite, with company-scoped readback APIs. Read-only production-flow, material-availability and initial seven-day work-center capacity/load analyses now run against persisted records. Full bottleneck diagnosis, general customer-file onboarding, the manager-facing application and production-grade security remain in development.
 
 ## Synthetic reference factory dataset
 
@@ -333,16 +333,21 @@ with FactoryDatasetStore("data/innertech.db") as store:
     print(report.blocked_operation_count)
     print(report.overdue_operation_count)
     print(report.material_shortage_count)
+    print(report.overloaded_capacity_day_count)
 
     for finding in report.production_findings:
         print(finding.finding_type, finding.production_number, finding.explanation)
 
     for finding in report.material_findings:
         print(finding.material_code, finding.status, finding.shortage_qty, finding.explanation)
+
+    for finding in report.capacity_findings:
+        print(finding.day, finding.work_center_code, finding.status,
+              finding.planned_load_minutes, finding.available_minutes)
 ```
 
 Production-flow findings use recorded operation status, sequence, planned finish, quantities and linked customer-order evidence to identify explicit blockers, overdue incomplete steps and queued successors behind incomplete predecessors. They do not infer a bottleneck or the root cause of a block.
 
 Material availability compares unallocated production requirements with the latest on-hand stock snapshots less recorded reservations. Open purchase-order lines and receipts are shown separately as inbound evidence; promised quantities are not counted as stock until received. Missing inventory snapshots or incompatible units produce coverage warnings instead of a guessed shortage.
 
-This is an initial rule-based analysis layer, not a predictive model or a complete capacity/supplier-risk engine. Seven focused analysis tests have been added; local verification is pending, with 383 total tests expected.
+The first capacity slice expands recurring shifts into timezone-aware dates, applies recognized full-closure calendar exceptions, and subtracts recorded downtime. Machine-specific downtime removes one machine's share of a machine-hour work center; it does not shut down the entire center. Remaining operation load is estimated from routing setup/cycle seconds and operation quantities, then distributed proportionally across the operation's planned working-shift window. This is a work-center planning estimate, not finite machine scheduling or confirmed bottleneck diagnosis. The source model does not record breaks, crew headcount, or an explicit routing-time basis, so those assumptions appear as coverage warnings. Nine focused capacity tests have been added; local verification is pending, with 392 total tests expected.
