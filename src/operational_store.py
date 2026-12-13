@@ -762,10 +762,95 @@ class OperationalStore:
                         }
                         for key, value in expected_resolutions.items()
                     }
-                    if existing_resolutions != expected_resolution_targets:
-                        raise OperationalStoreConflictError(
-                            "The duplicate import was previously saved with different master-resolution targets."
-                        )
+                    if existing_resolutions:
+                        if existing_resolutions != expected_resolution_targets:
+                            raise OperationalStoreConflictError(
+                                "The duplicate import was previously saved with different master-resolution targets."
+                            )
+                    else:
+                        # Version-one imports predate the resolution audit table.
+                        # Verify their persisted foreign keys before backfilling the
+                        # explicit decisions for this exact already-saved import.
+                        order_placeholders = ", ".join("?" for _ in result.sales_orders)
+                        stored_orders = {
+                            row["id"]: row["customer_id"]
+                            for row in self._connection.execute(
+                                f"SELECT id, customer_id FROM sales_orders WHERE id IN ({order_placeholders})",
+                                tuple(str(order.id) for order in result.sales_orders),
+                            ).fetchall()
+                        }
+                        expected_order_targets = {
+                            str(order.id): str(resolved_customer_ids[order.customer_id])
+                            for order in result.sales_orders
+                        }
+                        if stored_orders != expected_order_targets:
+                            raise OperationalStoreConflictError(
+                                "Legacy import order/customer links do not match the selected master-resolution targets."
+                            )
+
+                        if result.sales_order_lines:
+                            line_placeholders = ", ".join(
+                                "?" for _ in result.sales_order_lines
+                            )
+                            stored_lines = {
+                                row["id"]: row["product_id"]
+                                for row in self._connection.execute(
+                                    f"SELECT id, product_id FROM sales_order_lines WHERE id IN ({line_placeholders})",
+                                    tuple(str(line.id) for line in result.sales_order_lines),
+                                ).fetchall()
+                            }
+                        else:
+                            stored_lines = {}
+                        expected_line_targets = {
+                            str(line.id): str(resolved_product_ids[line.product_id])
+                            for line in result.sales_order_lines
+                        }
+                        if stored_lines != expected_line_targets:
+                            raise OperationalStoreConflictError(
+                                "Legacy import line/product links do not match the selected master-resolution targets."
+                            )
+
+                        for customer in result.customers:
+                            choice = customer_choices[customer.id]
+                            if choice.action == "link_existing":
+                                self._save_customer_alias(
+                                    company_id=company_id,
+                                    customer_id=resolved_customer_ids[customer.id],
+                                    code=customer.external_code,
+                                    source_system_id=batch.source_system_id,
+                                    import_batch_id=batch.id,
+                                    created_at=batch.imported_at,
+                                )
+                        for product in result.products:
+                            choice = product_choices[product.id]
+                            if choice.action == "link_existing":
+                                self._save_product_alias(
+                                    company_id=company_id,
+                                    product_id=resolved_product_ids[product.id],
+                                    sku=product.sku,
+                                    source_system_id=batch.source_system_id,
+                                    import_batch_id=batch.id,
+                                    created_at=batch.imported_at,
+                                )
+
+                        for (entity_type, incoming_entity_id), decision in expected_resolutions.items():
+                            self._connection.execute(
+                                """
+                                INSERT INTO import_master_resolutions (
+                                    import_batch_id, entity_type, incoming_entity_id,
+                                    incoming_code, resolution_action, resolved_entity_id
+                                ) VALUES (?, ?, ?, ?, ?, ?)
+                                """,
+                                (
+                                    str(batch.id),
+                                    entity_type,
+                                    incoming_entity_id,
+                                    decision["incoming_code"],
+                                    decision["resolution_action"],
+                                    decision["resolved_entity_id"],
+                                ),
+                            )
+
                     return ImportSaveResult(
                         import_batch_id=batch.id,
                         status="already_imported",
