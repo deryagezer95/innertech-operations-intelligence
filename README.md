@@ -285,3 +285,17 @@ print(len(dataset.material_requirements), len(dataset.purchase_orders))
 ```
 
 The adapter converts all operational worksheets into the existing `domain_models.py` dataclasses, maps source IDs to stable UUIDs, preserves cross-entity relationships, and retains scenario metadata. It refuses a preview with structural or reference issues. This is an in-memory conversion only: it does not write to SQLite, replace customer-specific mapping profiles, or provide a general-purpose multi-workbook importer.
+
+## Persist the validated reference factory workbook (development module)
+
+The typed adapter can be combined with `FactoryDatasetStore` to validate, convert and persist the full synthetic factory workbook in one call:
+
+```python
+from factory_dataset_store import FactoryDatasetStore
+
+with FactoryDatasetStore("data/innertech.db") as store:
+    result = store.save_factory_workbook("data/demo_factory.xlsx")
+    print(result.status, result.total_entities, result.total_source_records)
+```
+
+The store extends the existing operational SQLite database and writes the factory's canonical entities, import batch, all worksheet source rows and source-row-to-entity links in one transaction. The file checksum provides exact-repeat detection; re-importing the identical workbook returns `already_imported`. If a record conflicts or a database constraint fails, the transaction rolls back. This remains a local development persistence module, not a multi-user or production database service. Canonical record updates are not performed by this import.
