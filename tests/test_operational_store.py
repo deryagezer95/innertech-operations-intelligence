@@ -1,0 +1,455 @@
+import csv
+from dataclasses import replace
+from datetime import datetime, timezone
+from decimal import Decimal
+from uuid import UUID
+
+import pytest
+
+from domain_models import Company, MappingProfile, Site
+from mapping_profile_store import MappingProfileStore
+from operational_store import (
+    OperationalStore,
+    OperationalStoreConflictError,
+    OperationalStoreIntegrityError,
+)
+from sales_order_importer import import_sales_orders
+
+
+COMPANY_ID = UUID(int=4101)
+SITE_ID = UUID(int=4102)
+OTHER_COMPANY_ID = UUID(int=4201)
+OTHER_SITE_ID = UUID(int=4202)
+
+HEADERS = (
+    "Order No",
+    "Order Date",
+    "Due Date",
+    "Status",
+    "Currency",
+    "Customer Code",
+    "Customer Name",
+    "SKU",
+    "Product Name",
+    "Product Type",
+    "Base UOM",
+    "Quantity",
+    "UOM",
+    "Line No",
+    "Unit Price",
+)
+
+MAPPINGS = (
+    ("Order No", "sales_order.order_number"),
+    ("Order Date", "sales_order.order_date"),
+    ("Due Date", "sales_order.requested_delivery_date"),
+    ("Status", "sales_order.status"),
+    ("Currency", "sales_order.currency"),
+    ("Customer Code", "customer.external_code"),
+    ("Customer Name", "customer.name"),
+    ("SKU", "product.sku"),
+    ("Product Name", "product.name"),
+    ("Product Type", "product.product_type"),
+    ("Base UOM", "product.base_uom"),
+    ("Quantity", "sales_order_line.quantity"),
+    ("UOM", "sales_order_line.uom"),
+    ("Line No", "sales_order_line.line_number"),
+    ("Unit Price", "sales_order_line.unit_price"),
+)
+
+
+def make_company(company_id=COMPANY_ID):
+    return Company(
+        id=company_id,
+        name=f"Factory {company_id.int}",
+        base_currency="TRY",
+        default_timezone="Europe/Istanbul",
+    )
+
+
+def make_site(company_id=COMPANY_ID, site_id=SITE_ID, code="MAIN"):
+    return Site(
+        id=site_id,
+        company_id=company_id,
+        code=code,
+        name=f"Site {code}",
+        timezone="Europe/Istanbul",
+    )
+
+
+def make_profile(company_id=COMPANY_ID, profile_id=None, source_system_id=None):
+    return MappingProfile(
+        id=profile_id or UUID(int=4103),
+        company_id=company_id,
+        name="Factory Orders",
+        version=1,
+        source_system_id=source_system_id,
+        mapping_definition=MAPPINGS,
+    )
+
+
+def write_source(tmp_path, *, quantity="10.5", customer_name="Adana Makine",
+                 product_name="Pump", order_number="SO-701", unused=None):
+    path = tmp_path / f"orders-{len(list(tmp_path.iterdir()))}.csv"
+    headers = list(HEADERS)
+    row = [
+        order_number,
+        "2026-12-10",
+        "2026-12-20",
+        "Open",
+        "TRY",
+        "C-01",
+        customer_name,
+        "P-01",
+        product_name,
+        "finished_good",
+        "EA",
+        quantity,
+        "EA",
+        "1",
+        "25.50",
+    ]
+    if unused is not None:
+        headers.append("Unused")
+        row.append(unused)
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(headers)
+        writer.writerow(row)
+    return path
+
+
+def make_import(tmp_path, *, site_id=SITE_ID, profile=None, **source_kwargs):
+    path = write_source(tmp_path, **source_kwargs)
+    return import_sales_orders(
+        path,
+        profile=profile or make_profile(),
+        site_id=site_id,
+        header_row=1,
+        imported_at=datetime(2026, 12, 13, 10, tzinfo=timezone.utc),
+    )
+
+
+def prepare_store(store, *, company_id=COMPANY_ID, site_id=SITE_ID, code="MAIN"):
+    store.save_company(make_company(company_id))
+    store.save_site(make_site(company_id, site_id, code))
+
+
+def test_saves_company_and_site_and_reads_them_after_reopen(tmp_path):
+    database = tmp_path / "operational.db"
+    company = make_company()
+    site = make_site()
+
+    with OperationalStore(database) as store:
+        assert store.save_company(company) is True
+        assert store.save_company(company) is False
+        assert store.save_site(site) is True
+        assert store.save_site(site) is False
+
+    with OperationalStore(database) as reopened:
+        company_row = reopened._connection.execute(
+            "SELECT id, name, base_currency FROM companies WHERE id = ?",
+            (str(company.id),),
+        ).fetchone()
+        site_row = reopened._connection.execute(
+            "SELECT company_id, code FROM sites WHERE id = ?",
+            (str(site.id),),
+        ).fetchone()
+
+    assert company_row["name"] == company.name
+    assert company_row["base_currency"] == "TRY"
+    assert site_row["company_id"] == str(company.id)
+    assert site_row["code"] == "MAIN"
+
+
+def test_site_cannot_be_saved_before_its_company(tmp_path):
+    with OperationalStore(tmp_path / "operational.db") as store:
+        with pytest.raises(OperationalStoreIntegrityError, match="company must be saved"):
+            store.save_site(make_site())
+
+
+def test_conflicting_site_code_is_not_silently_reassigned(tmp_path):
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        conflicting = make_site(site_id=UUID(int=4104), code="main")
+
+        with pytest.raises(OperationalStoreConflictError, match="sites"):
+            store.save_site(conflicting)
+
+
+def test_saves_all_import_records_and_preserves_decimal_and_source_rows(tmp_path):
+    database = tmp_path / "operational.db"
+    imported = make_import(tmp_path, source_system_id=None) if False else make_import(tmp_path)
+
+    with OperationalStore(database) as store:
+        prepare_store(store)
+        saved = store.save_import(imported)
+
+        assert saved.status == "saved"
+        assert saved.inserted_customers == 1
+        assert saved.inserted_products == 1
+        assert saved.inserted_sales_orders == 1
+        assert saved.inserted_sales_order_lines == 1
+        assert saved.inserted_source_records == 1
+
+    with OperationalStore(database) as reopened:
+        customers = reopened.list_customers_for_company(COMPANY_ID)
+        products = reopened.list_products_for_company(COMPANY_ID)
+        orders = reopened.list_sales_orders_for_company(COMPANY_ID)
+        lines = reopened.list_sales_order_lines_for_company(COMPANY_ID)
+        batches = reopened.list_import_batches_for_company(COMPANY_ID)
+        source_records = reopened.list_source_records_for_batch(
+            imported.import_batch.id,
+            company_id=COMPANY_ID,
+        )
+
+    assert customers[0].external_code == "C-01"
+    assert products[0].sku == "P-01"
+    assert orders[0].order_number == "SO-701"
+    assert lines[0].ordered_qty == Decimal("10.5")
+    assert lines[0].unit_price == Decimal("25.50")
+    assert batches[0].checksum == imported.import_batch.checksum
+    assert source_records[0].row_number == 2
+    assert source_records[0].sheet_name == "Data"
+    assert '"Order No":"SO-701"' in source_records[0].raw_payload
+
+
+def test_identical_import_is_idempotent_even_with_a_later_import_timestamp(tmp_path):
+    path = write_source(tmp_path)
+    profile = make_profile()
+    first = import_sales_orders(
+        path,
+        profile=profile,
+        site_id=SITE_ID,
+        header_row=1,
+        imported_at=datetime(2026, 12, 13, 10, tzinfo=timezone.utc),
+    )
+    second = import_sales_orders(
+        path,
+        profile=profile,
+        site_id=SITE_ID,
+        header_row=1,
+        imported_at=datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+    )
+
+    assert first.import_batch.id == second.import_batch.id
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        first_save = store.save_import(first)
+        second_save = store.save_import(second)
+
+        assert first_save.status == "saved"
+        assert second_save.status == "already_imported"
+        assert len(store.list_customers_for_company(COMPANY_ID)) == 1
+        assert len(store.list_products_for_company(COMPANY_ID)) == 1
+        assert len(store.list_sales_orders_for_company(COMPANY_ID)) == 1
+        assert len(store.list_sales_order_lines_for_company(COMPANY_ID)) == 1
+        assert len(store.list_import_batches_for_company(COMPANY_ID)) == 1
+
+
+def test_same_source_can_be_imported_to_another_site_without_batch_id_collision(tmp_path):
+    path = write_source(tmp_path)
+    profile = make_profile()
+    first = import_sales_orders(path, profile=profile, site_id=SITE_ID, header_row=1)
+    second_site_id = UUID(int=4105)
+    second = import_sales_orders(
+        path,
+        profile=profile,
+        site_id=second_site_id,
+        header_row=1,
+    )
+
+    assert first.import_batch.id != second.import_batch.id
+    assert first.sales_orders[0].id != second.sales_orders[0].id
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        store.save_site(make_site(site_id=second_site_id, code="SECOND"))
+        store.save_import(first)
+        second_save = store.save_import(second)
+
+        assert second_save.status == "saved"
+        assert len(store.list_sales_orders_for_company(COMPANY_ID)) == 2
+        assert len(store.list_import_batches_for_company(COMPANY_ID)) == 2
+
+
+def test_changed_source_with_identical_business_values_adds_provenance_not_duplicates(tmp_path):
+    original = make_import(tmp_path)
+    changed_file = make_import(tmp_path, unused="additional source context")
+
+    assert original.import_batch.checksum != changed_file.import_batch.checksum
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        store.save_import(original)
+        saved = store.save_import(changed_file)
+
+        assert saved.status == "saved"
+        assert saved.inserted_customers == 0
+        assert saved.inserted_products == 0
+        assert saved.inserted_sales_orders == 0
+        assert saved.inserted_sales_order_lines == 0
+        assert saved.inserted_source_records == 1
+        assert len(store.list_customers_for_company(COMPANY_ID)) == 1
+        assert len(store.list_products_for_company(COMPANY_ID)) == 1
+        assert len(store.list_sales_orders_for_company(COMPANY_ID)) == 1
+        assert len(store.list_sales_order_lines_for_company(COMPANY_ID)) == 1
+        assert len(store.list_import_batches_for_company(COMPANY_ID)) == 2
+
+
+def test_changed_order_quantity_is_rejected_and_transaction_rolls_back(tmp_path):
+    original = make_import(tmp_path, quantity="10.5")
+    changed = make_import(tmp_path, quantity="12")
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        store.save_import(original)
+
+        with pytest.raises(OperationalStoreConflictError, match="sales_order_lines"):
+            store.save_import(changed)
+
+        assert len(store.list_customers_for_company(COMPANY_ID)) == 1
+        assert len(store.list_products_for_company(COMPANY_ID)) == 1
+        assert len(store.list_sales_orders_for_company(COMPANY_ID)) == 1
+        assert len(store.list_sales_order_lines_for_company(COMPANY_ID)) == 1
+        assert len(store.list_import_batches_for_company(COMPANY_ID)) == 1
+        assert store.list_sales_order_lines_for_company(COMPANY_ID)[0].ordered_qty == Decimal("10.5")
+
+
+def test_conflicting_customer_master_data_is_rejected(tmp_path):
+    original = make_import(tmp_path, customer_name="Adana Makine")
+    changed = make_import(tmp_path, customer_name="Different Customer")
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        store.save_import(original)
+
+        with pytest.raises(OperationalStoreConflictError, match="customers"):
+            store.save_import(changed)
+
+        assert store.list_customers_for_company(COMPANY_ID)[0].name == "Adana Makine"
+        assert len(store.list_import_batches_for_company(COMPANY_ID)) == 1
+
+
+def test_conflicting_product_master_data_is_rejected(tmp_path):
+    original = make_import(tmp_path, product_name="Pump")
+    changed = make_import(tmp_path, product_name="Valve")
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        store.save_import(original)
+
+        with pytest.raises(OperationalStoreConflictError, match="products"):
+            store.save_import(changed)
+
+        assert store.list_products_for_company(COMPANY_ID)[0].name == "Pump"
+        assert len(store.list_import_batches_for_company(COMPANY_ID)) == 1
+
+
+def test_import_requires_company_and_site_to_be_previously_saved(tmp_path):
+    imported = make_import(tmp_path)
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        with pytest.raises(OperationalStoreIntegrityError, match="Save the company"):
+            store.save_import(imported)
+
+        store.save_company(make_company())
+        with pytest.raises(OperationalStoreIntegrityError, match="selected site"):
+            store.save_import(imported)
+
+        assert store.list_import_batches_for_company(COMPANY_ID) == ()
+
+
+def test_import_rejects_site_owned_by_another_company(tmp_path):
+    imported = make_import(tmp_path)
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        store.save_company(make_company())
+        store.save_company(make_company(OTHER_COMPANY_ID))
+        store.save_site(make_site(OTHER_COMPANY_ID, OTHER_SITE_ID, "OTHER"))
+
+        with pytest.raises(OperationalStoreIntegrityError, match="selected site"):
+            store.save_import(imported)
+
+        assert store.list_import_batches_for_company(COMPANY_ID) == ()
+
+
+def test_import_rejects_records_from_another_company_before_writing(tmp_path):
+    imported = make_import(tmp_path)
+    mismatched_customer = replace(
+        imported.customers[0],
+        company_id=OTHER_COMPANY_ID,
+    )
+    malformed = replace(imported, customers=(mismatched_customer,))
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        with pytest.raises(OperationalStoreIntegrityError, match="batch company"):
+            store.save_import(malformed)
+
+        assert store.list_import_batches_for_company(COMPANY_ID) == ()
+        assert store.list_customers_for_company(COMPANY_ID) == ()
+
+
+def test_rejected_import_cannot_be_persisted(tmp_path):
+    rejected = make_import(tmp_path, quantity="0")
+
+    assert rejected.is_valid is False
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        with pytest.raises(OperationalStoreIntegrityError, match="Only validated"):
+            store.save_import(rejected)
+
+        assert store.list_import_batches_for_company(COMPANY_ID) == ()
+
+
+def test_company_queries_do_not_expose_another_company_records(tmp_path):
+    imported = make_import(tmp_path)
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        store.save_company(make_company(OTHER_COMPANY_ID))
+        store.save_site(make_site(OTHER_COMPANY_ID, OTHER_SITE_ID, "OTHER"))
+        store.save_import(imported)
+
+        assert len(store.list_customers_for_company(COMPANY_ID)) == 1
+        assert store.list_customers_for_company(OTHER_COMPANY_ID) == ()
+        assert store.list_sales_orders_for_company(OTHER_COMPANY_ID) == ()
+        assert store.list_sales_order_lines_for_company(OTHER_COMPANY_ID) == ()
+
+
+def test_mapping_profiles_and_operational_records_can_share_one_database(tmp_path):
+    database = tmp_path / "innertech.db"
+    profile = make_profile()
+
+    with MappingProfileStore(database) as profile_store:
+        profile_store.save(profile)
+
+    with OperationalStore(database) as operational_store:
+        prepare_store(operational_store)
+        imported = make_import(tmp_path, profile=profile)
+        operational_store.save_import(imported)
+
+    with MappingProfileStore(database) as reopened_profiles:
+        restored = reopened_profiles.get_by_id(
+            profile.id,
+            company_id=COMPANY_ID,
+        )
+
+    assert restored == profile
+
+
+def test_store_rejects_access_after_close(tmp_path):
+    store = OperationalStore(tmp_path / "operational.db")
+    store.close()
+
+    with pytest.raises(RuntimeError, match="OperationalStore is closed"):
+        store.list_customers_for_company(COMPANY_ID)
+
+
+def test_context_manager_closes_the_store(tmp_path):
+    with OperationalStore(tmp_path / "operational.db") as store:
+        store.save_company(make_company())
+
+    with pytest.raises(RuntimeError, match="OperationalStore is closed"):
+        store.list_customers_for_company(COMPANY_ID)
