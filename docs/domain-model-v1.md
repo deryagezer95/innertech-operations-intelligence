@@ -219,7 +219,7 @@ Do not build every entity at once. Implement the model in verified slices while 
 
 The existing src/order_model.py and CSV loader are part of the first working prototype. Do not replace or rename them as part of the first domain-model commit.
 
-Introduce the new canonical model alongside the existing code. Add adapters and migrate one analysis slice at a time. Keep the original order-to-delivery tests green throughout the transition; add domain-model tests before connecting the new model to the reporting engine. The current branch had 247 passing tests at the most recent user-run checkpoint, before the source-row reader and sales-order importer tests were added.
+Introduce the new canonical model alongside the existing code. Add adapters and migrate one analysis slice at a time. Keep the original order-to-delivery tests green throughout the transition; add domain-model tests before connecting the new model to the reporting engine. The user confirmed 297 passing tests before the initial operational SQLite layer was added. The 19 new operational-store tests are awaiting local execution.
 
 ## 9. Current implementation status
 
