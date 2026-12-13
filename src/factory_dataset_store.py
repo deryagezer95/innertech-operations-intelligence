@@ -687,8 +687,9 @@ class FactoryDatasetStore(OperationalStore):
                         total_source_records=existing_manifest["source_row_count"],
                     )
 
+                inserted_company_count = 0
                 for record in dataset.companies:
-                    self._persist("companies", {
+                    inserted_company_count += self._persist("companies", {
                         "id": str(record.id), "name": record.name,
                         "base_currency": record.base_currency,
                         "default_timezone": record.default_timezone,
@@ -702,7 +703,9 @@ class FactoryDatasetStore(OperationalStore):
                     "source_system_id": None, "mapping_profile_id": None,
                 })
 
-                inserted_entities = self._persist_dataset_entities(dataset)
+                inserted_entities = (
+                    inserted_company_count + self._persist_dataset_entities(dataset)
+                )
                 inserted_source_records = 0
                 for source_row in dataset.source_rows:
                     source_record_id = uuid5(
