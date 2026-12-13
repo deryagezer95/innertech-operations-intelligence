@@ -169,8 +169,31 @@ def test_started_operation_does_not_count_setup_time_again(tmp_path):
         horizon_days=1,
     )
     cnc = _finding(report, "020", date(2026, 12, 15))
+    routes = {route.id: route for route in started_data.routing_operations}
+    overdue_cnc = [
+        operation
+        for operation in started_data.work_order_operations
+        if operation.work_center_id == cnc.work_center_id
+        and operation.planned_finish is not None
+        and operation.planned_finish.date() < date(2026, 12, 15)
+        and operation.planned_qty > operation.completed_qty
+        and operation.status.casefold() not in {"completed", "done", "closed"}
+    ]
+    backlog_minutes = sum(
+        (
+            routes[operation.routing_operation_id].cycle_time_seconds
+            * (operation.planned_qty - operation.completed_qty)
+            + (
+                routes[operation.routing_operation_id].setup_time_seconds
+                if operation.actual_start is None
+                else Decimal("0")
+            )
+        )
+        / Decimal("60")
+        for operation in overdue_cnc
+    )
 
-    assert cnc.planned_load_minutes == Decimal("3360") / Decimal("60")
+    assert cnc.planned_load_minutes == backlog_minutes + Decimal("3360") / Decimal("60")
 
 
 def test_duplicate_overlapping_downtime_for_one_machine_is_not_double_counted(tmp_path):
