@@ -205,14 +205,16 @@ Do not build every entity at once. Implement the model in verified slices while 
 - Material and supplier exposure analysis.
 
 ### Slice 5 — Import lineage
-- SourceSystem, MappingProfile, ImportBatch and SourceRecord.
-- Multi-sheet workbook/CSV mapping and reproducible imports.
+- [x] In-memory SourceSystem, MappingProfile, ImportBatch and SourceRecord models.
+- [x] CSV/TSV/XLSX structure inspection and per-sheet mapping suggestions.
+- [x] Explicit mapping confirmation validation and in-memory MappingProfile construction.
+- [ ] Persistent mapping-profile management, canonical-record imports, idempotency and reproducible import orchestration.
 
 ## 8. Explicit compatibility rule
 
 The existing src/order_model.py and CSV loader are part of the first working prototype. Do not replace or rename them as part of the first domain-model commit.
 
-Introduce the new canonical model alongside the existing code. Add adapters and migrate one analysis slice at a time. Keep the original order-to-delivery tests green throughout the transition; add domain-model tests before connecting the new model to the reporting engine. The current branch had 208 passing tests at the most recent user-run checkpoint, before the integrated source-mapping preview tests were added.
+Introduce the new canonical model alongside the existing code. Add adapters and migrate one analysis slice at a time. Keep the original order-to-delivery tests green throughout the transition; add domain-model tests before connecting the new model to the reporting engine. The current branch had 217 passing tests at the most recent user-run checkpoint, before the mapping-profile builder tests were added.
 
 ## 9. Current implementation status
 
@@ -228,8 +230,8 @@ The repository retains the original single-order CSV loader, rule-based delivery
 - GoodsReceipt and GoodsReceiptLine for partial supplier deliveries.
 - SourceSystem, MappingProfile, ImportBatch and SourceRecord for source lineage.
 
-The user-run test suite last reported 208 passing tests before the integrated source-mapping preview module and its tests were added. The model tests validate construction and field-level rules; they do not establish that records are persisted, cross-record relationships are enforced, or analyses are operational.
+The user-run test suite last reported 217 passing tests before the mapping-profile builder tests were added. The model tests validate construction and field-level rules; they do not establish that records are persisted, cross-record relationships are enforced, or analyses are operational.
 
-Implemented separately from the canonical models: structural inspection of CSV, TSV and multi-sheet XLSX files; deterministic English/Turkish column-mapping suggestions; and a helper that combines per-worksheet inspection with mapping suggestions. Still not implemented: database persistence, user-confirmed mapping UI/workflow, saved mapping-profile management, normalized record import, import deduplication and reconciliation, synthetic end-to-end factory dataset, production-flow/capacity/material intelligence engines, manager-facing application and production-grade access/security controls.
+Implemented separately from the canonical models: structural inspection of CSV, TSV and multi-sheet XLSX files; deterministic English/Turkish column-mapping suggestions; and a helper that combines per-worksheet inspection with mapping suggestions. Still not implemented: database persistence, user-facing mapping confirmation UI, saved mapping-profile management, normalized record import, import deduplication and reconciliation, synthetic end-to-end factory dataset, production-flow/capacity/material intelligence engines, manager-facing application and production-grade access/security controls.
 
 This document is the v1 design contract and an implementation status snapshot. Model availability must not be confused with a complete operational capability.
