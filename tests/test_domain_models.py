@@ -23,6 +23,10 @@ from domain_models import (
     Shift,
     CalendarException,
     DowntimeEvent,
+    Material,
+    BillOfMaterial,
+    BillOfMaterialLine,
+    MaterialRequirement,
 )
 
 
@@ -764,4 +768,141 @@ def test_downtime_event_rejects_blank_reason_code():
             "unplanned",
             machine_id=UUID(int=602),
             reason_code=" ",
+        )
+
+
+def test_material_stores_company_scoped_code_and_base_unit():
+    material = Material(
+        company_id=UUID(int=701),
+        material_code="STEEL-001",
+        name="Steel Sheet",
+        base_uom="kg",
+    )
+
+    assert isinstance(material.id, UUID)
+    assert material.material_code == "STEEL-001"
+    assert material.base_uom == "kg"
+    assert material.active is True
+
+
+def test_material_rejects_blank_base_unit():
+    with pytest.raises(ValueError, match="base_uom"):
+        Material(UUID(int=701), "MAT-01", "Material", " ")
+
+
+def test_bill_of_material_defines_product_version_and_validity():
+    bom = BillOfMaterial(
+        product_id=UUID(int=702),
+        version="A",
+        status="active",
+        effective_from=date(2026, 1, 1),
+        effective_to=date(2026, 12, 31),
+    )
+
+    assert isinstance(bom.id, UUID)
+    assert bom.version == "A"
+    assert bom.effective_to == date(2026, 12, 31)
+
+
+def test_bill_of_material_rejects_invalid_validity_range():
+    with pytest.raises(ValueError, match="effective_to cannot be before"):
+        BillOfMaterial(
+            UUID(int=702),
+            "A",
+            "active",
+            date(2026, 12, 31),
+            date(2026, 1, 1),
+        )
+
+
+def test_bill_of_material_line_supports_fractional_material_usage():
+    line = BillOfMaterialLine(
+        bom_id=UUID(int=703),
+        line_number=1,
+        material_id=UUID(int=701),
+        quantity_per=Decimal("2.375"),
+        uom="kg",
+        scrap_factor=Decimal("0.05"),
+    )
+
+    assert line.quantity_per == Decimal("2.375")
+    assert line.scrap_factor == Decimal("0.05")
+
+
+def test_bill_of_material_line_rejects_zero_quantity_per():
+    with pytest.raises(ValueError, match="greater than zero"):
+        BillOfMaterialLine(
+            UUID(int=703), 1, UUID(int=701), Decimal("0"), "kg"
+        )
+
+
+def test_bill_of_material_line_rejects_negative_scrap_factor():
+    with pytest.raises(ValueError, match="scrap_factor cannot be negative"):
+        BillOfMaterialLine(
+            UUID(int=703),
+            1,
+            UUID(int=701),
+            Decimal("2"),
+            "kg",
+            Decimal("-0.1"),
+        )
+
+
+def test_bill_of_material_line_rejects_invalid_line_number():
+    with pytest.raises(ValueError, match="line_number must be greater than zero"):
+        BillOfMaterialLine(
+            UUID(int=703), 0, UUID(int=701), Decimal("2"), "kg"
+        )
+
+
+def test_material_requirement_tracks_required_and_allocated_quantities():
+    requirement = MaterialRequirement(
+        production_order_id=UUID(int=704),
+        material_id=UUID(int=701),
+        required_qty=Decimal("120.5"),
+        allocated_qty=Decimal("80"),
+        uom="kg",
+        required_at=datetime(2026, 12, 15, 7, tzinfo=timezone.utc),
+        work_order_operation_id=UUID(int=705),
+    )
+
+    assert isinstance(requirement.id, UUID)
+    assert requirement.required_qty == Decimal("120.5")
+    assert requirement.allocated_qty == Decimal("80")
+    assert requirement.work_order_operation_id == UUID(int=705)
+
+
+def test_material_requirement_allows_unallocated_demand_without_operation_link():
+    requirement = MaterialRequirement(
+        UUID(int=704),
+        UUID(int=701),
+        Decimal("50"),
+        Decimal("0"),
+        "piece",
+    )
+
+    assert requirement.allocated_qty == Decimal("0")
+    assert requirement.work_order_operation_id is None
+
+
+def test_material_requirement_rejects_allocation_above_requirement():
+    with pytest.raises(ValueError, match="allocated_qty cannot exceed"):
+        MaterialRequirement(
+            UUID(int=704),
+            UUID(int=701),
+            Decimal("10"),
+            Decimal("11"),
+            "piece",
+        )
+
+
+def test_material_requirement_rejects_naive_required_timestamp():
+    with pytest.raises(ValueError, match="required_at must include timezone"):
+        MaterialRequirement(
+            UUID(int=704),
+            UUID(int=701),
+            Decimal("10"),
+            Decimal("0"),
+            "piece",
+            datetime(2026, 12, 15, 7),
         )
