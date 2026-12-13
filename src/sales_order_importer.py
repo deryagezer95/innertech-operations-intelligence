@@ -249,7 +249,7 @@ def import_sales_orders(
     profile: MappingProfile,
     site_id: UUID,
     header_row: int,
-    sheet_name: str = "Data",
+    sheet_name: str | None = None,
     imported_at: datetime | None = None,
 ) -> SalesOrderImportResult:
     """Validate and convert one mapped sheet into canonical sales-order records.
