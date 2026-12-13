@@ -327,20 +327,32 @@ def _validate_record_relationships(
     return tuple(issues)
 
 
-def _parse_reference_date(worksheets: tuple[WorksheetData, ...]) -> date | None:
+def _parse_reference_date(
+    worksheets: tuple[WorksheetData, ...],
+) -> tuple[date | None, WorkbookIssue | None]:
     guide = next(sheet for sheet in worksheets if sheet.name == "ScenarioGuide")
     for record in guide.records:
         if record.get("field") == "reference_date":
             value = record.get("value")
-            if isinstance(value, datetime):
-                return value.date()
-            if isinstance(value, date):
-                return value
             try:
-                return date.fromisoformat(str(value).strip())
+                if isinstance(value, datetime):
+                    return value.date(), None
+                if isinstance(value, date):
+                    return value, None
+                return date.fromisoformat(str(value).strip()), None
             except (TypeError, ValueError):
-                return None
-    return None
+                return None, WorkbookIssue(
+                    "ScenarioGuide",
+                    record.row_number,
+                    "value",
+                    "reference_date must be a valid ISO date (YYYY-MM-DD).",
+                )
+    return None, WorkbookIssue(
+        "ScenarioGuide",
+        1,
+        "reference_date",
+        "A reference_date entry is required for reproducible scenario analysis.",
+    )
 
 
 def inspect_factory_workbook(
@@ -383,12 +395,15 @@ def inspect_factory_workbook(
     finally:
         workbook.close()
 
-    issues = _validate_record_relationships(worksheets)
+    issues = list(_validate_record_relationships(worksheets))
+    reference_date, reference_date_issue = _parse_reference_date(worksheets)
+    if reference_date_issue is not None:
+        issues.append(reference_date_issue)
     return FactoryWorkbookPreview(
         file_name=path.name,
         worksheets=worksheets,
-        issues=issues,
-        reference_date=_parse_reference_date(worksheets),
+        issues=tuple(issues),
+        reference_date=reference_date,
     )
 
 
