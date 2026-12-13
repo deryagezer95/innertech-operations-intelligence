@@ -411,16 +411,6 @@ def analyze_capacity(
         shifts = shifts_by_calendar.get(calendar.id, ())
         warnings.append(
             AnalysisCoverageWarning(
-                code="shift_breaks_not_modelled",
-                message=(
-                    f"Work calendar '{calendar.name}' contains shift intervals but no "
-                    "break schedule; gross shift time is used."
-                ),
-                entity_id=calendar.id,
-            )
-        )
-        warnings.append(
-            AnalysisCoverageWarning(
                 code="routing_time_basis_assumed",
                 message=(
                     f"Routing setup/cycle seconds for work center {center.code} are "
@@ -463,6 +453,16 @@ def analyze_capacity(
             )
             continue
 
+        warnings.append(
+            AnalysisCoverageWarning(
+                code="shift_breaks_not_modelled",
+                message=(
+                    f"Work calendar '{calendar.name}' contains shift intervals but no "
+                    "break schedule; gross shift time is used."
+                ),
+                entity_id=calendar.id,
+            )
+        )
         basis = center.capacity_uom.strip().casefold()
         if basis == "machine_hours":
             capacity_units = len(center_machines)
