@@ -1,0 +1,791 @@
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+from uuid import UUID
+
+from domain_models import (
+    Company,
+    Customer,
+    ImportBatch,
+    Product,
+    SalesOrder,
+    SalesOrderLine,
+    Site,
+    SourceRecord,
+)
+from sales_order_importer import SalesOrderImportResult
+
+
+SCHEMA_VERSION = 1
+
+
+class OperationalStoreError(RuntimeError):
+    """Raised when operational records cannot be stored or read safely."""
+
+
+class OperationalStoreConflictError(OperationalStoreError):
+    """Raised when stored business data conflicts with an incoming import."""
+
+
+@dataclass(frozen=True)
+class ImportSaveResult:
+    import_batch_id: UUID
+    status: str
+    inserted_customers: int = 0
+    inserted_products: int = 0
+    inserted_sales_orders: int = 0
+    inserted_sales_order_lines: int = 0
+    inserted_source_records: int = 0
+
+    @property
+    def already_imported(self) -> bool:
+        return self.status == "already_imported"
+
+
+class OperationalStore:
+    """SQLite persistence for the first canonical order-import slice.
+
+    Company and site records must exist before an import can be saved. A
+    successful import is committed as one transaction. Existing canonical
+    records are reused only when every persisted field matches; changed values
+    raise a conflict rather than silently overwriting business data.
+
+    The operational schema uses its own version table instead of SQLite's
+    PRAGMA user_version, so this database can also contain mapping-profile
+    tables managed by MappingProfileStore.
+    """
+
+    def __init__(
+        self,
+        database_path: str | Path,
+        *,
+        timeout_seconds: float = 5.0,
+    ) -> None:
+        raw_path = str(database_path).strip()
+        if not raw_path:
+            raise ValueError("database_path must not be blank.")
+
+        if raw_path == ":memory:":
+            self.database_path = raw_path
+        else:
+            path = Path(raw_path).expanduser().resolve()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.database_path = str(path)
+
+        self._connection = sqlite3.connect(
+            self.database_path,
+            timeout=timeout_seconds,
+        )
+        self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        self._closed = False
+        try:
+            self._initialize_schema()
+        except Exception:
+            self._connection.close()
+            self._closed = True
+            raise
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("OperationalStore is closed.")
+
+    def _initialize_schema(self) -> None:
+        self._connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS operational_schema_info (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                version INTEGER NOT NULL CHECK (version > 0)
+            )
+            """
+        )
+        version_row = self._connection.execute(
+            "SELECT version FROM operational_schema_info WHERE id = 1"
+        ).fetchone()
+        if version_row is not None and version_row["version"] > SCHEMA_VERSION:
+            raise OperationalStoreError(
+                "Operational database schema is newer than the supported version."
+            )
+
+        self._connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS companies (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+                base_currency TEXT NOT NULL CHECK (length(base_currency) = 3),
+                default_timezone TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS sites (
+                id TEXT PRIMARY KEY,
+                company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+                code TEXT NOT NULL,
+                code_key TEXT NOT NULL,
+                name TEXT NOT NULL,
+                timezone TEXT NOT NULL,
+                UNIQUE (company_id, code_key)
+            );
+
+            CREATE TABLE IF NOT EXISTS customers (
+                id TEXT PRIMARY KEY,
+                company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+                external_code TEXT NOT NULL,
+                external_code_key TEXT NOT NULL,
+                name TEXT NOT NULL,
+                active INTEGER NOT NULL CHECK (active IN (0, 1)),
+                UNIQUE (company_id, external_code_key)
+            );
+
+            CREATE TABLE IF NOT EXISTS products (
+                id TEXT PRIMARY KEY,
+                company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+                sku TEXT NOT NULL,
+                sku_key TEXT NOT NULL,
+                name TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                base_uom TEXT NOT NULL,
+                active INTEGER NOT NULL CHECK (active IN (0, 1)),
+                UNIQUE (company_id, sku_key)
+            );
+
+            CREATE TABLE IF NOT EXISTS sales_orders (
+                id TEXT PRIMARY KEY,
+                company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+                site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE RESTRICT,
+                customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+                order_number TEXT NOT NULL,
+                order_number_key TEXT NOT NULL,
+                order_date TEXT NOT NULL,
+                requested_delivery_date TEXT NOT NULL,
+                status TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                UNIQUE (company_id, site_id, order_number_key)
+            );
+
+            CREATE TABLE IF NOT EXISTS sales_order_lines (
+                id TEXT PRIMARY KEY,
+                sales_order_id TEXT NOT NULL REFERENCES sales_orders(id) ON DELETE RESTRICT,
+                line_number INTEGER NOT NULL CHECK (line_number > 0),
+                product_id TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+                ordered_qty TEXT NOT NULL,
+                uom TEXT NOT NULL,
+                unit_price TEXT,
+                UNIQUE (sales_order_id, line_number)
+            );
+
+            CREATE TABLE IF NOT EXISTS import_batches (
+                id TEXT PRIMARY KEY,
+                company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+                source_file_name TEXT NOT NULL,
+                checksum TEXT NOT NULL,
+                status TEXT NOT NULL,
+                imported_at TEXT NOT NULL,
+                source_system_id TEXT,
+                mapping_profile_id TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_import_batches_company_checksum
+                ON import_batches (company_id, checksum);
+
+            CREATE TABLE IF NOT EXISTS source_records (
+                id TEXT PRIMARY KEY,
+                import_batch_id TEXT NOT NULL
+                    REFERENCES import_batches(id) ON DELETE RESTRICT,
+                row_number INTEGER NOT NULL CHECK (row_number > 0),
+                raw_payload TEXT NOT NULL,
+                sheet_name TEXT,
+                source_record_key TEXT,
+                UNIQUE (import_batch_id, sheet_name, row_number)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_source_records_batch
+                ON source_records (import_batch_id, row_number);
+            """
+        )
+
+        if version_row is None:
+            with self._connection:
+                self._connection.execute(
+                    "INSERT INTO operational_schema_info (id, version) VALUES (1, ?)",
+                    (SCHEMA_VERSION,),
+                )
+
+    @staticmethod
+    def _key(value: str) -> str:
+        return value.strip().casefold()
+
+    def _insert_or_verify(self, table: str, values: dict[str, object]) -> bool:
+        """Insert by immutable ID, or verify an existing row is identical."""
+        record_id = values["id"]
+        existing = self._connection.execute(
+            f"SELECT * FROM {table} WHERE id = ?",
+            (record_id,),
+        ).fetchone()
+
+        if existing is not None:
+            changed = [
+                key for key, value in values.items()
+                if existing[key] != value
+            ]
+            if changed:
+                raise OperationalStoreConflictError(
+                    f"Stored {table} record {record_id} differs in: "
+                    + ", ".join(changed)
+                )
+            return False
+
+        columns = tuple(values)
+        placeholders = ", ".join("?" for _ in columns)
+        column_sql = ", ".join(columns)
+        try:
+            self._connection.execute(
+                f"INSERT INTO {table} ({column_sql}) VALUES ({placeholders})",
+                tuple(values[column] for column in columns),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise OperationalStoreConflictError(
+                f"Incoming {table} data conflicts with an existing record: {exc}"
+            ) from exc
+        return True
+
+    def save_company(self, company: Company) -> bool:
+        self._ensure_open()
+        if not isinstance(company, Company):
+            raise TypeError("company must be a Company instance.")
+        try:
+            with self._connection:
+                return self._insert_or_verify(
+                    "companies",
+                    {
+                        "id": str(company.id),
+                        "name": company.name,
+                        "base_currency": company.base_currency,
+                        "default_timezone": company.default_timezone,
+                    },
+                )
+        except OperationalStoreConflictError:
+            raise
+        except sqlite3.Error as exc:
+            raise OperationalStoreError(f"Unable to save company: {exc}") from exc
+
+    def save_site(self, site: Site) -> bool:
+        self._ensure_open()
+        if not isinstance(site, Site):
+            raise TypeError("site must be a Site instance.")
+        try:
+            with self._connection:
+                company = self._connection.execute(
+                    "SELECT id FROM companies WHERE id = ?",
+                    (str(site.company_id),),
+                ).fetchone()
+                if company is None:
+                    raise OperationalStoreIntegrityError(
+                        "The site's company must be saved before the site."
+                    )
+                return self._insert_or_verify(
+                    "sites",
+                    {
+                        "id": str(site.id),
+                        "company_id": str(site.company_id),
+                        "code": site.code,
+                        "code_key": self._key(site.code),
+                        "name": site.name,
+                        "timezone": site.timezone,
+                    },
+                )
+        except (OperationalStoreConflictError, OperationalStoreIntegrityError):
+            raise
+        except sqlite3.Error as exc:
+            raise OperationalStoreError(f"Unable to save site: {exc}") from exc
+
+    def save_import(self, result: SalesOrderImportResult) -> ImportSaveResult:
+        """Atomically persist a validated import and its row-level provenance."""
+        self._ensure_open()
+        if not isinstance(result, SalesOrderImportResult):
+            raise TypeError("result must be a SalesOrderImportResult instance.")
+        if not result.is_valid:
+            raise OperationalStoreIntegrityError(
+                "Only validated sales-order imports can be persisted."
+            )
+
+        batch = result.import_batch
+        company_id = batch.company_id
+        if not result.sales_orders:
+            raise OperationalStoreIntegrityError(
+                "A validated import must contain at least one sales order."
+            )
+
+        site_ids = {order.site_id for order in result.sales_orders}
+        if len(site_ids) != 1:
+            raise OperationalStoreIntegrityError(
+                "One import batch must target exactly one site."
+            )
+        site_id = next(iter(site_ids))
+
+        customer_ids = {customer.id for customer in result.customers}
+        product_ids = {product.id for product in result.products}
+        order_ids = {order.id for order in result.sales_orders}
+        if len(customer_ids) != len(result.customers):
+            raise OperationalStoreIntegrityError("Import contains duplicate customer IDs.")
+        if len(product_ids) != len(result.products):
+            raise OperationalStoreIntegrityError("Import contains duplicate product IDs.")
+        if len(order_ids) != len(result.sales_orders):
+            raise OperationalStoreIntegrityError("Import contains duplicate sales-order IDs.")
+
+        for customer in result.customers:
+            if customer.company_id != company_id:
+                raise OperationalStoreIntegrityError(
+                    "Every imported customer must belong to the batch company."
+                )
+        for product in result.products:
+            if product.company_id != company_id:
+                raise OperationalStoreIntegrityError(
+                    "Every imported product must belong to the batch company."
+                )
+        for order in result.sales_orders:
+            if order.company_id != company_id or order.site_id != site_id:
+                raise OperationalStoreIntegrityError(
+                    "Every sales order must belong to the batch company and site."
+                )
+            if order.customer_id not in customer_ids:
+                raise OperationalStoreIntegrityError(
+                    "Every sales order must reference a customer in this import."
+                )
+        for line in result.sales_order_lines:
+            if line.sales_order_id not in order_ids:
+                raise OperationalStoreIntegrityError(
+                    "Every sales-order line must reference an order in this import."
+                )
+            if line.product_id not in product_ids:
+                raise OperationalStoreIntegrityError(
+                    "Every sales-order line must reference a product in this import."
+                )
+        for source_record in result.source_records:
+            if source_record.import_batch_id != batch.id:
+                raise OperationalStoreIntegrityError(
+                    "Every source record must reference this import batch."
+                )
+
+        try:
+            with self._connection:
+                company = self._connection.execute(
+                    "SELECT id FROM companies WHERE id = ?",
+                    (str(company_id),),
+                ).fetchone()
+                if company is None:
+                    raise OperationalStoreIntegrityError(
+                        "Save the company before persisting its imports."
+                    )
+                site = self._connection.execute(
+                    "SELECT company_id FROM sites WHERE id = ?",
+                    (str(site_id),),
+                ).fetchone()
+                if site is None or site["company_id"] != str(company_id):
+                    raise OperationalStoreIntegrityError(
+                        "The selected site must exist and belong to the batch company."
+                    )
+
+                existing_batch = self._connection.execute(
+                    "SELECT * FROM import_batches WHERE id = ?",
+                    (str(batch.id),),
+                ).fetchone()
+                if existing_batch is not None:
+                    stable_fields = {
+                        "company_id": str(batch.company_id),
+                        "checksum": batch.checksum,
+                        "status": batch.status,
+                        "source_system_id": (
+                            str(batch.source_system_id)
+                            if batch.source_system_id is not None else None
+                        ),
+                        "mapping_profile_id": (
+                            str(batch.mapping_profile_id)
+                            if batch.mapping_profile_id is not None else None
+                        ),
+                    }
+                    changed = [
+                        key for key, value in stable_fields.items()
+                        if existing_batch[key] != value
+                    ]
+                    if changed:
+                        raise OperationalStoreConflictError(
+                            "Import batch ID already exists with different "
+                            "identity fields: " + ", ".join(changed)
+                        )
+                    existing_source_ids = {
+                        row["id"] for row in self._connection.execute(
+                            "SELECT id FROM source_records WHERE import_batch_id = ?",
+                            (str(batch.id),),
+                        ).fetchall()
+                    }
+                    expected_source_ids = {
+                        str(record.id) for record in result.source_records
+                    }
+                    if existing_source_ids != expected_source_ids:
+                        raise OperationalStoreError(
+                            "Stored duplicate import has incomplete or unexpected source rows."
+                        )
+                    return ImportSaveResult(
+                        import_batch_id=batch.id,
+                        status="already_imported",
+                    )
+
+                inserted_customers = 0
+                inserted_products = 0
+                inserted_orders = 0
+                inserted_lines = 0
+                inserted_source_records = 0
+
+                self._insert_or_verify(
+                    "import_batches",
+                    {
+                        "id": str(batch.id),
+                        "company_id": str(batch.company_id),
+                        "source_file_name": batch.source_file_name,
+                        "checksum": batch.checksum,
+                        "status": batch.status,
+                        "imported_at": batch.imported_at.isoformat(),
+                        "source_system_id": (
+                            str(batch.source_system_id)
+                            if batch.source_system_id is not None else None
+                        ),
+                        "mapping_profile_id": (
+                            str(batch.mapping_profile_id)
+                            if batch.mapping_profile_id is not None else None
+                        ),
+                    },
+                )
+
+                for customer in result.customers:
+                    inserted_customers += self._insert_or_verify(
+                        "customers",
+                        {
+                            "id": str(customer.id),
+                            "company_id": str(customer.company_id),
+                            "external_code": customer.external_code,
+                            "external_code_key": self._key(customer.external_code),
+                            "name": customer.name,
+                            "active": int(customer.active),
+                        },
+                    )
+
+                for product in result.products:
+                    inserted_products += self._insert_or_verify(
+                        "products",
+                        {
+                            "id": str(product.id),
+                            "company_id": str(product.company_id),
+                            "sku": product.sku,
+                            "sku_key": self._key(product.sku),
+                            "name": product.name,
+                            "product_type": product.product_type,
+                            "base_uom": product.base_uom,
+                            "active": int(product.active),
+                        },
+                    )
+
+                for order in result.sales_orders:
+                    inserted_orders += self._insert_or_verify(
+                        "sales_orders",
+                        {
+                            "id": str(order.id),
+                            "company_id": str(order.company_id),
+                            "site_id": str(order.site_id),
+                            "customer_id": str(order.customer_id),
+                            "order_number": order.order_number,
+                            "order_number_key": self._key(order.order_number),
+                            "order_date": order.order_date.isoformat(),
+                            "requested_delivery_date": (
+                                order.requested_delivery_date.isoformat()
+                            ),
+                            "status": order.status,
+                            "currency": order.currency,
+                        },
+                    )
+
+                for line in result.sales_order_lines:
+                    inserted_lines += self._insert_or_verify(
+                        "sales_order_lines",
+                        {
+                            "id": str(line.id),
+                            "sales_order_id": str(line.sales_order_id),
+                            "line_number": line.line_number,
+                            "product_id": str(line.product_id),
+                            "ordered_qty": str(line.ordered_qty),
+                            "uom": line.uom,
+                            "unit_price": (
+                                str(line.unit_price)
+                                if line.unit_price is not None else None
+                            ),
+                        },
+                    )
+
+                for record in result.source_records:
+                    inserted_source_records += self._insert_or_verify(
+                        "source_records",
+                        {
+                            "id": str(record.id),
+                            "import_batch_id": str(record.import_batch_id),
+                            "row_number": record.row_number,
+                            "raw_payload": record.raw_payload,
+                            "sheet_name": record.sheet_name,
+                            "source_record_key": record.source_record_key,
+                        },
+                    )
+
+                return ImportSaveResult(
+                    import_batch_id=batch.id,
+                    status="saved",
+                    inserted_customers=inserted_customers,
+                    inserted_products=inserted_products,
+                    inserted_sales_orders=inserted_orders,
+                    inserted_sales_order_lines=inserted_lines,
+                    inserted_source_records=inserted_source_records,
+                )
+        except (
+            OperationalStoreConflictError,
+            OperationalStoreIntegrityError,
+            OperationalStoreError,
+        ):
+            raise
+        except sqlite3.IntegrityError as exc:
+            raise OperationalStoreConflictError(
+                f"Import conflicts with persisted operational data: {exc}"
+            ) from exc
+        except sqlite3.Error as exc:
+            raise OperationalStoreError(
+                f"Unable to persist sales-order import: {exc}"
+            ) from exc
+
+    def list_customers_for_company(
+        self,
+        company_id: UUID,
+    ) -> tuple[Customer, ...]:
+        self._ensure_open()
+        try:
+            rows = self._connection.execute(
+                """
+                SELECT id, company_id, external_code, name, active
+                FROM customers WHERE company_id = ?
+                ORDER BY external_code_key
+                """,
+                (str(company_id),),
+            ).fetchall()
+            return tuple(
+                Customer(
+                    id=UUID(row["id"]),
+                    company_id=UUID(row["company_id"]),
+                    external_code=row["external_code"],
+                    name=row["name"],
+                    active=bool(row["active"]),
+                )
+                for row in rows
+            )
+        except sqlite3.Error as exc:
+            raise OperationalStoreError(f"Unable to list customers: {exc}") from exc
+
+    def list_products_for_company(
+        self,
+        company_id: UUID,
+    ) -> tuple[Product, ...]:
+        self._ensure_open()
+        try:
+            rows = self._connection.execute(
+                """
+                SELECT id, company_id, sku, name, product_type, base_uom, active
+                FROM products WHERE company_id = ?
+                ORDER BY sku_key
+                """,
+                (str(company_id),),
+            ).fetchall()
+            return tuple(
+                Product(
+                    id=UUID(row["id"]),
+                    company_id=UUID(row["company_id"]),
+                    sku=row["sku"],
+                    name=row["name"],
+                    product_type=row["product_type"],
+                    base_uom=row["base_uom"],
+                    active=bool(row["active"]),
+                )
+                for row in rows
+            )
+        except sqlite3.Error as exc:
+            raise OperationalStoreError(f"Unable to list products: {exc}") from exc
+
+    def list_sales_orders_for_company(
+        self,
+        company_id: UUID,
+    ) -> tuple[SalesOrder, ...]:
+        self._ensure_open()
+        try:
+            rows = self._connection.execute(
+                """
+                SELECT id, company_id, site_id, customer_id, order_number,
+                       order_date, requested_delivery_date, status, currency
+                FROM sales_orders WHERE company_id = ?
+                ORDER BY order_date, order_number_key
+                """,
+                (str(company_id),),
+            ).fetchall()
+            return tuple(
+                SalesOrder(
+                    id=UUID(row["id"]),
+                    company_id=UUID(row["company_id"]),
+                    site_id=UUID(row["site_id"]),
+                    customer_id=UUID(row["customer_id"]),
+                    order_number=row["order_number"],
+                    order_date=date.fromisoformat(row["order_date"]),
+                    requested_delivery_date=date.fromisoformat(
+                        row["requested_delivery_date"]
+                    ),
+                    status=row["status"],
+                    currency=row["currency"],
+                )
+                for row in rows
+            )
+        except (sqlite3.Error, ValueError) as exc:
+            raise OperationalStoreError(
+                f"Unable to list sales orders: {exc}"
+            ) from exc
+
+    def list_sales_order_lines_for_company(
+        self,
+        company_id: UUID,
+    ) -> tuple[SalesOrderLine, ...]:
+        self._ensure_open()
+        try:
+            rows = self._connection.execute(
+                """
+                SELECT line.id, line.sales_order_id, line.line_number,
+                       line.product_id, line.ordered_qty, line.uom, line.unit_price
+                FROM sales_order_lines AS line
+                JOIN sales_orders AS orders ON orders.id = line.sales_order_id
+                WHERE orders.company_id = ?
+                ORDER BY orders.order_number_key, line.line_number
+                """,
+                (str(company_id),),
+            ).fetchall()
+            return tuple(
+                SalesOrderLine(
+                    id=UUID(row["id"]),
+                    sales_order_id=UUID(row["sales_order_id"]),
+                    line_number=row["line_number"],
+                    product_id=UUID(row["product_id"]),
+                    ordered_qty=Decimal(row["ordered_qty"]),
+                    uom=row["uom"],
+                    unit_price=(
+                        Decimal(row["unit_price"])
+                        if row["unit_price"] is not None else None
+                    ),
+                )
+                for row in rows
+            )
+        except (sqlite3.Error, ValueError) as exc:
+            raise OperationalStoreError(
+                f"Unable to list sales-order lines: {exc}"
+            ) from exc
+
+    def list_import_batches_for_company(
+        self,
+        company_id: UUID,
+    ) -> tuple[ImportBatch, ...]:
+        self._ensure_open()
+        try:
+            rows = self._connection.execute(
+                """
+                SELECT id, company_id, source_file_name, checksum, status,
+                       imported_at, source_system_id, mapping_profile_id
+                FROM import_batches WHERE company_id = ?
+                ORDER BY imported_at, id
+                """,
+                (str(company_id),),
+            ).fetchall()
+            return tuple(
+                ImportBatch(
+                    id=UUID(row["id"]),
+                    company_id=UUID(row["company_id"]),
+                    source_file_name=row["source_file_name"],
+                    checksum=row["checksum"],
+                    status=row["status"],
+                    imported_at=datetime.fromisoformat(row["imported_at"]),
+                    source_system_id=(
+                        UUID(row["source_system_id"])
+                        if row["source_system_id"] else None
+                    ),
+                    mapping_profile_id=(
+                        UUID(row["mapping_profile_id"])
+                        if row["mapping_profile_id"] else None
+                    ),
+                )
+                for row in rows
+            )
+        except (sqlite3.Error, ValueError) as exc:
+            raise OperationalStoreError(
+                f"Unable to list import batches: {exc}"
+            ) from exc
+
+    def list_source_records_for_batch(
+        self,
+        import_batch_id: UUID,
+        *,
+        company_id: UUID,
+    ) -> tuple[SourceRecord, ...]:
+        self._ensure_open()
+        try:
+            rows = self._connection.execute(
+                """
+                SELECT source.id, source.import_batch_id, source.row_number,
+                       source.raw_payload, source.sheet_name, source.source_record_key
+                FROM source_records AS source
+                JOIN import_batches AS batch ON batch.id = source.import_batch_id
+                WHERE source.import_batch_id = ? AND batch.company_id = ?
+                ORDER BY source.row_number, source.id
+                """,
+                (str(import_batch_id), str(company_id)),
+            ).fetchall()
+            return tuple(
+                SourceRecord(
+                    id=UUID(row["id"]),
+                    import_batch_id=UUID(row["import_batch_id"]),
+                    row_number=row["row_number"],
+                    raw_payload=row["raw_payload"],
+                    sheet_name=row["sheet_name"],
+                    source_record_key=row["source_record_key"],
+                )
+                for row in rows
+            )
+        except (sqlite3.Error, ValueError) as exc:
+            raise OperationalStoreError(
+                f"Unable to list source records: {exc}"
+            ) from exc
+
+    def close(self) -> None:
+        if not self._closed:
+            self._connection.close()
+            self._closed = True
+
+    def __enter__(self) -> OperationalStore:
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> bool:
+        self.close()
+        return False
+
+
+class OperationalStoreIntegrityError(OperationalStoreError):
+    """Raised when import relationships or company boundaries are invalid."""
+
+
+__all__ = [
+    "ImportSaveResult",
+    "OperationalStore",
+    "OperationalStoreConflictError",
+    "OperationalStoreError",
+    "OperationalStoreIntegrityError",
+]
