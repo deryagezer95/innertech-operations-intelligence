@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 
-from domain_models import Company, MappingProfile, Site
+from domain_models import Company, Customer, MappingProfile, Site
 from mapping_profile_store import MappingProfileStore
 from operational_store import (
     OperationalStore,
