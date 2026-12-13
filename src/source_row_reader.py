@@ -36,9 +36,15 @@ class SourceRowReaderError(ValueError):
 def _cell_to_text(value: Any) -> str | None:
     if value is None:
         return None
-    if isinstance(value, (datetime, date)):
+    if isinstance(value, datetime):
+        if value.time().replace(tzinfo=None) == datetime.min.time():
+            return value.date().isoformat()
         return value.isoformat()
-    text = str(value)
+    if isinstance(value, date):
+        return value.isoformat()
+
+    # Normalize platform-dependent line endings inside quoted cell values.
+    text = str(value).replace("\r\n", "\n").replace("\r", "\n")
     return text if text.strip() else None
 
 
@@ -102,12 +108,19 @@ def _read_delimited(
 ) -> SourceRowBatch:
     try:
         with path.open("r", newline="", encoding="utf-8-sig") as source_file:
-            sample = source_file.read(8192)
-            source_file.seek(0)
-
             if delimiter is None:
+                # Detect the delimiter from the user-selected header row,
+                # not from a title or report-description row above it.
+                for _ in range(header_row - 1):
+                    if source_file.readline() == "":
+                        break
+                header_sample = source_file.readline()
+                source_file.seek(0)
                 try:
-                    dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+                    dialect = csv.Sniffer().sniff(
+                        header_sample,
+                        delimiters=",;\\t|",
+                    )
                 except csv.Error:
                     dialect = csv.excel
             else:
@@ -172,7 +185,7 @@ def _read_workbook(
     path: Path,
     *,
     header_row: int,
-    sheet_name: str,
+    sheet_name: str | None,
 ) -> SourceRowBatch:
     try:
         from openpyxl import load_workbook
@@ -190,15 +203,25 @@ def _read_workbook(
         ) from exc
 
     try:
-        if sheet_name not in workbook.sheetnames:
+        if sheet_name is None:
+            if len(workbook.sheetnames) != 1:
+                raise SourceRowReaderError(
+                    "An Excel worksheet must be selected when the workbook "
+                    "contains multiple worksheets."
+                )
+            selected_sheet_name = workbook.sheetnames[0]
+        else:
+            selected_sheet_name = sheet_name
+
+        if selected_sheet_name not in workbook.sheetnames:
             raise SourceRowReaderError(
-                f"Worksheet '{sheet_name}' was not found in '{path.name}'."
+                f"Worksheet '{selected_sheet_name}' was not found in '{path.name}'."
             )
 
-        worksheet = workbook[sheet_name]
+        worksheet = workbook[selected_sheet_name]
         if worksheet.max_row is not None and header_row > worksheet.max_row:
             raise SourceRowReaderError(
-                f"Header row {header_row} is outside worksheet '{sheet_name}'."
+                f"Header row {header_row} is outside worksheet '{selected_sheet_name}'."
             )
 
         raw_header = next(
@@ -211,7 +234,7 @@ def _read_workbook(
         )
         if raw_header is None or _is_empty(raw_header):
             raise SourceRowReaderError(
-                f"Header row {header_row} was not found in worksheet '{sheet_name}'."
+                f"Header row {header_row} was not found in worksheet '{selected_sheet_name}'."
             )
 
         columns = _validate_header(raw_header)
@@ -243,7 +266,7 @@ def _read_workbook(
 
         return _make_batch(
             path=path,
-            sheet_name=sheet_name,
+            sheet_name=selected_sheet_name,
             header_row=header_row,
             columns=columns,
             rows=rows,
@@ -256,18 +279,22 @@ def read_source_rows(
     source_path: str | Path,
     *,
     header_row: int,
-    sheet_name: str = "Data",
+    sheet_name: str | None = None,
 ) -> SourceRowBatch:
     """Read every non-empty row from one explicitly selected source sheet.
 
     The caller must supply the confirmed header row. CSV and TSV use the
     logical record's starting physical line number; XLSX uses worksheet row
-    numbers. Short delimited rows are padded with empty values, while extra
-    values and duplicate/blank headers are rejected.
+    numbers. For a workbook with exactly one worksheet, its name is inferred
+    when sheet_name is omitted. Multi-sheet workbooks require an explicit
+    worksheet selection. Short delimited rows are padded with empty values,
+    while extra values and duplicate/blank headers are rejected.
     """
     if isinstance(header_row, bool) or not isinstance(header_row, int) or header_row <= 0:
         raise ValueError("header_row must be a positive integer.")
-    if not isinstance(sheet_name, str) or not sheet_name.strip():
+    if sheet_name is not None and (
+        not isinstance(sheet_name, str) or not sheet_name.strip()
+    ):
         raise ValueError("sheet_name must be a non-empty string.")
 
     path = Path(source_path)
@@ -289,7 +316,7 @@ def read_source_rows(
             sheet_name=sheet_name,
         )
 
-    if sheet_name != "Data":
+    if sheet_name is not None and sheet_name != "Data":
         raise SourceRowReaderError(
             "Delimited files expose one worksheet named 'Data'."
         )
@@ -297,7 +324,7 @@ def read_source_rows(
     return _read_delimited(
         path,
         header_row=header_row,
-        delimiter="\t" if extension == ".tsv" else None,
+        delimiter="\\t" if extension == ".tsv" else None,
     )
 
 
