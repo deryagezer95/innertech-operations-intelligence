@@ -104,9 +104,9 @@ The `source_mapping_preview.py` module connects these two steps. A caller can in
 
 ## Source rows and canonical sales-order import (development modules)
 
-The `source_row_reader.py` module reads all non-empty rows from one explicitly selected CSV, TSV or XLSX worksheet. The caller supplies the confirmed header row and, for Excel, the worksheet name. It retains physical source row numbers, handles UTF-8 BOM files, detects duplicate/blank headers and rejects extra values beyond the selected header.
+The `source_row_reader.py` module reads all non-empty rows from one selected CSV, TSV or XLSX worksheet. The caller supplies the confirmed header row. For an XLSX workbook with one worksheet, its name is inferred; multi-sheet workbooks require an explicit worksheet name. It detects CSV delimiters from the selected header row (so title rows above the header do not confuse detection), retains physical source row numbers, normalizes cell line endings and date-only Excel values, detects duplicate/blank headers and rejects extra values beyond the selected header.
 
-The `sales_order_importer.py` module applies a confirmed `MappingProfile` to the selected worksheet and produces canonical `Customer`, `Product`, `SalesOrder` and `SalesOrderLine` records, along with an `ImportBatch`, row-level validation issues and `SourceRecord` provenance.
+The `sales_order_importer.py` module applies a confirmed `MappingProfile` to the selected worksheet and produces canonical `Customer`, `Product`, `SalesOrder` and `SalesOrderLine` records, along with an `ImportBatch`, row-level validation issues and `SourceRecord` provenance. A one-worksheet Excel workbook can be imported without passing `sheet_name`; a workbook with multiple worksheets requires an explicit selection.
 
 The first import slice requires explicit mappings for order number/date/delivery date/status/currency, customer code/name, product SKU/name/type/base unit, quantity and sales-line unit. Line number and unit price are optional. If line number is not mapped, it is assigned by row order within each order. Dates must be ISO date/datetime values; decimal quantities and prices use a dot decimal separator.
 
