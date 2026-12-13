@@ -293,9 +293,22 @@ def import_sales_orders(
     next_line_number_by_order: dict[str, int] = {}
     order_headers: dict[str, tuple[Any, ...]] = {}
 
+    if not source_batch.rows:
+        issues.append(
+            ImportIssue(
+                source_batch.header_row + 1,
+                "source",
+                "At least one non-empty data row is required.",
+            )
+        )
+
     for row in source_batch.rows:
         source_records.append(
             SourceRecord(
+                id=uuid5(
+                    import_batch_id,
+                    f"source:{source_batch.sheet_name}:{row.row_number}",
+                ),
                 import_batch_id=import_batch_id,
                 row_number=row.row_number,
                 raw_payload=_raw_payload(source_batch.columns, row),
@@ -363,6 +376,19 @@ def import_sales_orders(
             positive=False,
         )
 
+        if (
+            order_date is not None
+            and requested_delivery_date is not None
+            and requested_delivery_date < order_date
+        ):
+            issues.append(
+                ImportIssue(
+                    row.row_number,
+                    "sales_order.requested_delivery_date",
+                    "Requested delivery date cannot be before order date.",
+                )
+            )
+
         if currency is not None:
             currency = currency.upper()
             if not _CURRENCY_PATTERN.fullmatch(currency):
@@ -427,7 +453,10 @@ def import_sales_orders(
             name=customer_name,
         )
         existing_customer = customers_by_code.get(customer_key)
-        if existing_customer is not None and existing_customer.name != customer.name:
+        if (
+            existing_customer is not None
+            and existing_customer.name.casefold() != customer.name.casefold()
+        ):
             issues.append(
                 ImportIssue(
                     row.row_number,
@@ -449,8 +478,8 @@ def import_sales_orders(
         )
         existing_product = products_by_sku.get(product_key)
         if existing_product is not None and (
-            existing_product.name != product.name
-            or existing_product.product_type != product.product_type
+            existing_product.name.casefold() != product.name.casefold()
+            or existing_product.product_type.casefold() != product.product_type.casefold()
             or existing_product.base_uom.casefold() != product.base_uom.casefold()
         ):
             issues.append(
