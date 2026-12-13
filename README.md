@@ -316,3 +316,33 @@ with FactoryDatasetStore("data/innertech.db") as store:
 ```
 
 These APIs return the canonical dataclasses and scope queries through the owning company. Four readback tests cover reopening the database, relationship/decimal preservation and unknown-company isolation. These methods are still under local test verification.
+
+## Initial production-flow and material-availability analysis
+
+The first read-only analysis slice runs against persisted records, not directly against the workbook:
+
+```python
+from datetime import date
+from factory_dataset_store import FactoryDatasetStore
+from factory_analysis import analyze_factory, load_factory_analysis_input
+
+with FactoryDatasetStore("data/innertech.db") as store:
+    inputs = load_factory_analysis_input(store, company_id, date.today())
+    report = analyze_factory(inputs)
+
+    print(report.blocked_operation_count)
+    print(report.overdue_operation_count)
+    print(report.material_shortage_count)
+
+    for finding in report.production_findings:
+        print(finding.finding_type, finding.production_number, finding.explanation)
+
+    for finding in report.material_findings:
+        print(finding.material_code, finding.status, finding.shortage_qty, finding.explanation)
+```
+
+Production-flow findings use recorded operation status, sequence, planned finish, quantities and linked customer-order evidence to identify explicit blockers, overdue incomplete steps and queued successors behind incomplete predecessors. They do not infer a bottleneck or the root cause of a block.
+
+Material availability compares unallocated production requirements with the latest on-hand stock snapshots less recorded reservations. Open purchase-order lines and receipts are shown separately as inbound evidence; promised quantities are not counted as stock until received. Missing inventory snapshots or incompatible units produce coverage warnings instead of a guessed shortage.
+
+This is an initial rule-based analysis layer, not a predictive model or a complete capacity/supplier-risk engine. Seven focused analysis tests have been added; local verification is pending, with 383 total tests expected.
