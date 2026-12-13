@@ -6,7 +6,7 @@ validation are handled by later layers.
 """
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 import re
 from uuid import UUID, uuid4
@@ -313,5 +313,89 @@ class OperationEvent:
         _require_aware_datetime(self.occurred_at, "occurred_at")
         if self.quantity is not None:
             _require_non_negative(self.quantity, "quantity")
+        if self.reason_code is not None:
+            _require_text(self.reason_code, "reason_code")
+
+
+@dataclass(frozen=True)
+class WorkCalendar:
+    site_id: UUID
+    name: str
+    timezone: str
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.name, "name")
+        _require_text(self.timezone, "timezone")
+
+
+@dataclass(frozen=True)
+class Shift:
+    work_calendar_id: UUID
+    name: str
+    weekday: int
+    start_local_time: time
+    end_local_time: time
+    effective_from: date
+    effective_to: date | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.name, "name")
+        if not 0 <= self.weekday <= 6:
+            raise ValueError("weekday must be between 0 (Monday) and 6 (Sunday).")
+        if self.start_local_time == self.end_local_time:
+            raise ValueError("A shift cannot have the same start and end time.")
+        if (
+            self.effective_to is not None
+            and self.effective_to < self.effective_from
+        ):
+            raise ValueError("effective_to cannot be before effective_from.")
+
+    @property
+    def ends_next_day(self) -> bool:
+        """Whether this shift ends on the calendar day after it starts."""
+        return self.end_local_time < self.start_local_time
+
+
+@dataclass(frozen=True)
+class CalendarException:
+    work_calendar_id: UUID
+    start_at: datetime
+    end_at: datetime
+    exception_type: str
+    reason: str | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_aware_datetime(self.start_at, "start_at")
+        _require_aware_datetime(self.end_at, "end_at")
+        _require_text(self.exception_type, "exception_type")
+        if self.end_at <= self.start_at:
+            raise ValueError("end_at must be after start_at.")
+        if self.reason is not None:
+            _require_text(self.reason, "reason")
+
+
+@dataclass(frozen=True)
+class DowntimeEvent:
+    site_id: UUID
+    start_at: datetime
+    downtime_type: str
+    machine_id: UUID | None = None
+    work_center_id: UUID | None = None
+    end_at: datetime | None = None
+    planned: bool = False
+    reason_code: str | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_aware_datetime(self.start_at, "start_at")
+        _require_aware_datetime(self.end_at, "end_at")
+        _require_text(self.downtime_type, "downtime_type")
+        if self.machine_id is None and self.work_center_id is None:
+            raise ValueError("A downtime event must reference a machine or work center.")
+        if self.end_at is not None and self.end_at <= self.start_at:
+            raise ValueError("end_at must be after start_at.")
         if self.reason_code is not None:
             _require_text(self.reason_code, "reason_code")
