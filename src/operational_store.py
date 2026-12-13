@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from master_resolution import MasterResolutionPreview
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class OperationalStoreError(RuntimeError):
@@ -208,13 +208,56 @@ class OperationalStore:
 
             CREATE INDEX IF NOT EXISTS idx_source_records_batch
                 ON source_records (import_batch_id, row_number);
+
+            CREATE TABLE IF NOT EXISTS customer_external_code_aliases (
+                company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+                customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+                external_code TEXT NOT NULL,
+                external_code_key TEXT NOT NULL,
+                source_system_id TEXT,
+                import_batch_id TEXT NOT NULL REFERENCES import_batches(id) ON DELETE RESTRICT,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (company_id, external_code_key)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_customer_alias_customer
+                ON customer_external_code_aliases (customer_id);
+
+            CREATE TABLE IF NOT EXISTS product_sku_aliases (
+                company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+                product_id TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+                sku TEXT NOT NULL,
+                sku_key TEXT NOT NULL,
+                source_system_id TEXT,
+                import_batch_id TEXT NOT NULL REFERENCES import_batches(id) ON DELETE RESTRICT,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (company_id, sku_key)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_product_alias_product
+                ON product_sku_aliases (product_id);
+
+            CREATE TABLE IF NOT EXISTS import_master_resolutions (
+                import_batch_id TEXT NOT NULL REFERENCES import_batches(id) ON DELETE RESTRICT,
+                entity_type TEXT NOT NULL CHECK (entity_type IN ('customer', 'product')),
+                incoming_entity_id TEXT NOT NULL,
+                incoming_code TEXT NOT NULL,
+                resolution_action TEXT NOT NULL CHECK (resolution_action IN ('link_existing', 'create_new')),
+                resolved_entity_id TEXT NOT NULL,
+                PRIMARY KEY (import_batch_id, entity_type, incoming_entity_id)
+            );
             """
         )
 
-        if version_row is None:
-            with self._connection:
+        with self._connection:
+            if version_row is None:
                 self._connection.execute(
                     "INSERT INTO operational_schema_info (id, version) VALUES (1, ?)",
+                    (SCHEMA_VERSION,),
+                )
+            elif version_row["version"] < SCHEMA_VERSION:
+                self._connection.execute(
+                    "UPDATE operational_schema_info SET version = ? WHERE id = 1",
                     (SCHEMA_VERSION,),
                 )
 
@@ -322,6 +365,166 @@ class OperationalStore:
             result,
             existing_customers=self.list_customers_for_company(company_id),
             existing_products=self.list_products_for_company(company_id),
+            customer_aliases=self.list_customer_aliases_for_company(company_id),
+            product_aliases=self.list_product_aliases_for_company(company_id),
+        )
+
+    def list_customer_aliases_for_company(
+        self,
+        company_id: UUID,
+    ) -> dict[UUID, tuple[str, ...]]:
+        """Return non-primary customer codes grouped by canonical customer."""
+        self._ensure_open()
+        try:
+            rows = self._connection.execute(
+                """
+                SELECT customer_id, external_code
+                FROM customer_external_code_aliases
+                WHERE company_id = ?
+                ORDER BY external_code_key
+                """,
+                (str(company_id),),
+            ).fetchall()
+            aliases: dict[UUID, list[str]] = {}
+            for row in rows:
+                aliases.setdefault(UUID(row["customer_id"]), []).append(
+                    row["external_code"]
+                )
+            return {entity_id: tuple(values) for entity_id, values in aliases.items()}
+        except sqlite3.Error as exc:
+            raise OperationalStoreError(
+                f"Unable to list customer aliases: {exc}"
+            ) from exc
+
+    def list_product_aliases_for_company(
+        self,
+        company_id: UUID,
+    ) -> dict[UUID, tuple[str, ...]]:
+        """Return non-primary product SKUs grouped by canonical product."""
+        self._ensure_open()
+        try:
+            rows = self._connection.execute(
+                """
+                SELECT product_id, sku
+                FROM product_sku_aliases
+                WHERE company_id = ?
+                ORDER BY sku_key
+                """,
+                (str(company_id),),
+            ).fetchall()
+            aliases: dict[UUID, list[str]] = {}
+            for row in rows:
+                aliases.setdefault(UUID(row["product_id"]), []).append(row["sku"])
+            return {entity_id: tuple(values) for entity_id, values in aliases.items()}
+        except sqlite3.Error as exc:
+            raise OperationalStoreError(
+                f"Unable to list product aliases: {exc}"
+            ) from exc
+
+    def _save_customer_alias(
+        self,
+        *,
+        company_id: UUID,
+        customer_id: UUID,
+        code: str,
+        source_system_id: UUID | None,
+        import_batch_id: UUID,
+        created_at: datetime,
+    ) -> None:
+        code_key = self._key(code)
+        primary = self._connection.execute(
+            """
+            SELECT id FROM customers
+            WHERE company_id = ? AND external_code_key = ?
+            """,
+            (str(company_id), code_key),
+        ).fetchone()
+        if primary is not None:
+            if primary["id"] != str(customer_id):
+                raise OperationalStoreConflictError(
+                    f"Customer code '{code}' is already assigned to another master."
+                )
+            return
+
+        existing = self._connection.execute(
+            """
+            SELECT customer_id FROM customer_external_code_aliases
+            WHERE company_id = ? AND external_code_key = ?
+            """,
+            (str(company_id), code_key),
+        ).fetchone()
+        if existing is not None:
+            if existing["customer_id"] != str(customer_id):
+                raise OperationalStoreConflictError(
+                    f"Customer alias '{code}' is already assigned to another master."
+                )
+            return
+
+        self._connection.execute(
+            """
+            INSERT INTO customer_external_code_aliases (
+                company_id, customer_id, external_code, external_code_key,
+                source_system_id, import_batch_id, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(company_id), str(customer_id), code, code_key,
+                str(source_system_id) if source_system_id else None,
+                str(import_batch_id), created_at.isoformat(),
+            ),
+        )
+
+    def _save_product_alias(
+        self,
+        *,
+        company_id: UUID,
+        product_id: UUID,
+        sku: str,
+        source_system_id: UUID | None,
+        import_batch_id: UUID,
+        created_at: datetime,
+    ) -> None:
+        sku_key = self._key(sku)
+        primary = self._connection.execute(
+            """
+            SELECT id FROM products
+            WHERE company_id = ? AND sku_key = ?
+            """,
+            (str(company_id), sku_key),
+        ).fetchone()
+        if primary is not None:
+            if primary["id"] != str(product_id):
+                raise OperationalStoreConflictError(
+                    f"Product SKU '{sku}' is already assigned to another master."
+                )
+            return
+
+        existing = self._connection.execute(
+            """
+            SELECT product_id FROM product_sku_aliases
+            WHERE company_id = ? AND sku_key = ?
+            """,
+            (str(company_id), sku_key),
+        ).fetchone()
+        if existing is not None:
+            if existing["product_id"] != str(product_id):
+                raise OperationalStoreConflictError(
+                    f"Product SKU alias '{sku}' is already assigned to another master."
+                )
+            return
+
+        self._connection.execute(
+            """
+            INSERT INTO product_sku_aliases (
+                company_id, product_id, sku, sku_key,
+                source_system_id, import_batch_id, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(company_id), str(product_id), sku, sku_key,
+                str(source_system_id) if source_system_id else None,
+                str(import_batch_id), created_at.isoformat(),
+            ),
         )
 
     def save_import(self, result: SalesOrderImportResult) -> ImportSaveResult:
