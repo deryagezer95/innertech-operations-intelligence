@@ -779,74 +779,106 @@ class FactoryDatasetStore(OperationalStore):
     def count_factory_records(self, company_id: UUID) -> dict[str, int]:
         """Return company-scoped entity and lineage counts for verification."""
         self._ensure_open()
-        counts = {
-            "companies": ("companies", "company_id", None),
-            "sites": ("sites", "company_id", "site_id"),
-            "customers": ("customers", "company_id", None),
-            "products": ("products", "company_id", None),
-            "sales_orders": ("sales_orders", "company_id", None),
-            "sales_order_lines": ("sales_order_lines", "company_id", "sales_order_id"),
-            "production_orders": ("production_orders", "company_id", None),
-            "production_order_demands": ("production_order_demands", "company_id", "production_order_id"),
-            "work_centers": ("work_centers", "company_id", "site_id"),
-            "machines": ("machines", "company_id", "site_id"),
-            "routings": ("routings", "company_id", "product_id"),
-            "routing_operations": ("routing_operations", "company_id", "routing_id"),
-            "work_order_operations": ("work_order_operations", "company_id", "production_order_id"),
-            "operation_events": ("operation_events", "company_id", "work_order_operation_id"),
-            "work_calendars": ("work_calendars", "company_id", "site_id"),
-            "shifts": ("shifts", "company_id", "work_calendar_id"),
-            "calendar_exceptions": ("calendar_exceptions", "company_id", "work_calendar_id"),
-            "downtime_events": ("downtime_events", "company_id", "site_id"),
-            "materials": ("materials", "company_id", None),
-            "bills_of_materials": ("bills_of_materials", "company_id", "product_id"),
-            "bill_of_material_lines": ("bill_of_material_lines", "company_id", "bom_id"),
-            "material_requirements": ("material_requirements", "company_id", "production_order_id"),
-            "inventory_locations": ("inventory_locations", "company_id", "site_id"),
-            "inventory_balances": ("inventory_balances", "company_id", "material_id"),
-            "suppliers": ("suppliers", "company_id", None),
-            "purchase_orders": ("purchase_orders", "company_id", None),
-            "purchase_order_lines": ("purchase_order_lines", "company_id", "purchase_order_id"),
-            "goods_receipts": ("goods_receipts", "company_id", "purchase_order_id"),
-            "goods_receipt_lines": ("goods_receipt_lines", "company_id", "goods_receipt_id"),
-        }
-        direct = {
-            "companies", "customers", "products", "sales_orders",
-            "production_orders", "materials", "suppliers", "purchase_orders",
+        queries = {
+            "companies": ("companies t", "t.id = ?"),
+            "sites": ("sites t", "t.company_id = ?"),
+            "customers": ("customers t", "t.company_id = ?"),
+            "products": ("products t", "t.company_id = ?"),
+            "sales_orders": ("sales_orders t", "t.company_id = ?"),
+            "sales_order_lines": (
+                "sales_order_lines t JOIN sales_orders p ON p.id = t.sales_order_id",
+                "p.company_id = ?",
+            ),
+            "production_orders": ("production_orders t", "t.company_id = ?"),
+            "production_order_demands": (
+                "production_order_demands t JOIN production_orders p ON p.id = t.production_order_id",
+                "p.company_id = ?",
+            ),
+            "work_centers": ("work_centers t JOIN sites p ON p.id = t.site_id", "p.company_id = ?"),
+            "machines": ("machines t JOIN sites p ON p.id = t.site_id", "p.company_id = ?"),
+            "routings": ("routings t JOIN products p ON p.id = t.product_id", "p.company_id = ?"),
+            "routing_operations": (
+                "routing_operations t JOIN routings r ON r.id = t.routing_id JOIN products p ON p.id = r.product_id",
+                "p.company_id = ?",
+            ),
+            "work_order_operations": (
+                "work_order_operations t JOIN production_orders p ON p.id = t.production_order_id",
+                "p.company_id = ?",
+            ),
+            "operation_events": (
+                "operation_events t JOIN work_order_operations w ON w.id = t.work_order_operation_id JOIN production_orders p ON p.id = w.production_order_id",
+                "p.company_id = ?",
+            ),
+            "work_calendars": ("work_calendars t JOIN sites p ON p.id = t.site_id", "p.company_id = ?"),
+            "shifts": (
+                "shifts t JOIN work_calendars w ON w.id = t.work_calendar_id JOIN sites p ON p.id = w.site_id",
+                "p.company_id = ?",
+            ),
+            "calendar_exceptions": (
+                "calendar_exceptions t JOIN work_calendars w ON w.id = t.work_calendar_id JOIN sites p ON p.id = w.site_id",
+                "p.company_id = ?",
+            ),
+            "downtime_events": ("downtime_events t JOIN sites p ON p.id = t.site_id", "p.company_id = ?"),
+            "materials": ("materials t", "t.company_id = ?"),
+            "bills_of_materials": (
+                "bills_of_materials t JOIN products p ON p.id = t.product_id",
+                "p.company_id = ?",
+            ),
+            "bill_of_material_lines": (
+                "bill_of_material_lines t JOIN bills_of_materials b ON b.id = t.bom_id JOIN products p ON p.id = b.product_id",
+                "p.company_id = ?",
+            ),
+            "material_requirements": (
+                "material_requirements t JOIN production_orders p ON p.id = t.production_order_id",
+                "p.company_id = ?",
+            ),
+            "inventory_locations": ("inventory_locations t JOIN sites p ON p.id = t.site_id", "p.company_id = ?"),
+            "inventory_balances": (
+                "inventory_balances t JOIN materials p ON p.id = t.material_id",
+                "p.company_id = ?",
+            ),
+            "suppliers": ("suppliers t", "t.company_id = ?"),
+            "purchase_orders": ("purchase_orders t", "t.company_id = ?"),
+            "purchase_order_lines": (
+                "purchase_order_lines t JOIN purchase_orders p ON p.id = t.purchase_order_id",
+                "p.company_id = ?",
+            ),
+            "goods_receipts": (
+                "goods_receipts t JOIN purchase_orders p ON p.id = t.purchase_order_id",
+                "p.company_id = ?",
+            ),
+            "goods_receipt_lines": (
+                "goods_receipt_lines t JOIN goods_receipts g ON g.id = t.goods_receipt_id JOIN purchase_orders p ON p.id = g.purchase_order_id",
+                "p.company_id = ?",
+            ),
         }
         result: dict[str, int] = {}
-        for label, (table, _column, join_field) in counts.items():
-            if label in direct:
-                query = f"SELECT COUNT(*) FROM {table} WHERE company_id = ?"
-                params = (str(company_id),)
-            else:
-                # Ownership follows the referenced row path; use explicit joins.
-                join_sql = {
-                    "sites": ("sites s", "s.company_id", "s.id = t.id"),
-                    "sales_order_lines": ("sales_orders p", "p.company_id", "p.id = t.sales_order_id"),
-                    "production_order_demands": ("production_orders p", "p.company_id", "p.id = t.production_order_id"),
-                    "work_centers": ("sites p", "p.company_id", "p.id = t.site_id"),
-                    "machines": ("sites p", "p.company_id", "p.id = t.site_id"),
-                    "routings": ("products p JOIN companies c ON c.id = p.company_id", "c.id", "p.id = t.product_id"),
-                    "routing_operations": ("routings r JOIN products p ON p.id = r.product_id", "p.company_id", "r.id = t.routing_id"),
-                    "work_order_operations": ("production_orders p", "p.company_id", "p.id = t.production_order_id"),
-                    "operation_events": ("work_order_operations p JOIN production_orders o ON o.id = p.production_order_id", "o.company_id", "p.id = t.work_order_operation_id"),
-                    "work_calendars": ("sites p", "p.company_id", "p.id = t.site_id"),
-                    "shifts": ("work_calendars p JOIN sites s ON s.id = p.site_id", "s.company_id", "p.id = t.work_calendar_id"),
-                    "calendar_exceptions": ("work_calendars p JOIN sites s ON s.id = p.site_id", "s.company_id", "p.id = t.work_calendar_id"),
-                    "downtime_events": ("sites p", "p.company_id", "p.id = t.site_id"),
-                    "bills_of_materials": ("products p", "p.company_id", "p.id = t.product_id"),
-                    "bill_of_material_lines": ("bills_of_materials b JOIN products p ON p.id = b.product_id", "p.company_id", "b.id = t.bom_id"),
-                    "material_requirements": ("production_orders p", "p.company_id", "p.id = t.production_order_id"),
-                    "inventory_locations": ("sites p", "p.company_id", "p.id = t.site_id"),
-                    "inventory_balances": ("materials p", "p.company_id", "p.id = t.material_id"),
-                    "purchase_order_lines": ("purchase_orders p", "p.company_id", "p.id = t.purchase_order_id"),
-                    "goods_receipts": ("purchase_orders p", "p.company_id", "p.id = t.purchase_order_id"),
-                    "goods_receipt_lines": ("goods_receipts g JOIN purchase_orders p ON p.id = g.purchase_order_id", "p.company_id", "g.id = t.goods_receipt_id"),
-                }[label]
-                query = f"SELECT COUNT(*) FROM {table} t JOIN {join_sql[0]} ON {join_sql[2]} WHERE {join_sql[1]} = ?"
-                params = (str(company_id),)
-            result[label] = self._connection.execute(query, params).fetchone()[0]
+        for label, (from_clause, where_clause) in queries.items():
+            result[label] = self._connection.execute(
+                f"SELECT COUNT(*) FROM {from_clause} WHERE {where_clause}",
+                (str(company_id),),
+            ).fetchone()[0]
+        result["source_records"] = self._connection.execute(
+            """
+            SELECT COUNT(*) FROM source_records s
+            JOIN import_batches b ON b.id = s.import_batch_id
+            WHERE b.company_id = ? AND b.id IN (
+                SELECT import_batch_id FROM factory_import_manifests
+            )
+            """,
+            (str(company_id),),
+        ).fetchone()[0]
+        result["source_record_entity_links"] = self._connection.execute(
+            """
+            SELECT COUNT(*) FROM source_record_entity_links l
+            JOIN source_records s ON s.id = l.source_record_id
+            JOIN import_batches b ON b.id = s.import_batch_id
+            WHERE b.company_id = ? AND b.id IN (
+                SELECT import_batch_id FROM factory_import_manifests
+            )
+            """,
+            (str(company_id),),
+        ).fetchone()[0]
         return result
 
     def list_factory_source_links(
