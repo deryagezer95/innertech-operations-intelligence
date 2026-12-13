@@ -399,3 +399,75 @@ class DowntimeEvent:
             raise ValueError("end_at must be after start_at.")
         if self.reason_code is not None:
             _require_text(self.reason_code, "reason_code")
+
+
+@dataclass(frozen=True)
+class Material:
+    company_id: UUID
+    material_code: str
+    name: str
+    base_uom: str
+    active: bool = True
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.material_code, "material_code")
+        _require_text(self.name, "name")
+        _require_text(self.base_uom, "base_uom")
+
+
+@dataclass(frozen=True)
+class BillOfMaterial:
+    product_id: UUID
+    version: str
+    status: str
+    effective_from: date
+    effective_to: date | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.version, "version")
+        _require_text(self.status, "status")
+        if (
+            self.effective_to is not None
+            and self.effective_to < self.effective_from
+        ):
+            raise ValueError("effective_to cannot be before effective_from.")
+
+
+@dataclass(frozen=True)
+class BillOfMaterialLine:
+    bom_id: UUID
+    line_number: int
+    material_id: UUID
+    quantity_per: Decimal
+    uom: str
+    scrap_factor: Decimal = Decimal("0")
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        if self.line_number <= 0:
+            raise ValueError("line_number must be greater than zero.")
+        _require_positive(self.quantity_per, "quantity_per")
+        _require_non_negative(self.scrap_factor, "scrap_factor")
+        _require_text(self.uom, "uom")
+
+
+@dataclass(frozen=True)
+class MaterialRequirement:
+    production_order_id: UUID
+    material_id: UUID
+    required_qty: Decimal
+    allocated_qty: Decimal
+    uom: str
+    required_at: datetime | None = None
+    work_order_operation_id: UUID | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_positive(self.required_qty, "required_qty")
+        _require_non_negative(self.allocated_qty, "allocated_qty")
+        if self.allocated_qty > self.required_qty:
+            raise ValueError("allocated_qty cannot exceed required_qty.")
+        _require_text(self.uom, "uom")
+        _require_aware_datetime(self.required_at, "required_at")
