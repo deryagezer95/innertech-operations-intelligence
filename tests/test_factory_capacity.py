@@ -56,6 +56,45 @@ def test_capacity_subtracts_machine_downtime_without_stopping_the_whole_center(t
     assert dataset.companies[0].id == data.company_id
 
 
+def test_overdue_incomplete_operations_are_reallocated_to_forward_capacity(tmp_path):
+    _dataset, data = _analysis_input(tmp_path)
+    monday = date(2026, 12, 14)
+
+    report = analyze_factory(data, planning_start=monday, horizon_days=1)
+    cnc = _finding(report, "020", monday)
+    routes = {route.id: route for route in data.routing_operations}
+    overdue = [
+        operation
+        for operation in data.work_order_operations
+        if operation.work_center_id == cnc.work_center_id
+        and operation.planned_finish is not None
+        and operation.planned_finish.date() < monday
+        and operation.planned_qty > operation.completed_qty
+        and operation.status.casefold() not in {"completed", "done", "closed"}
+    ]
+    expected_minutes = sum(
+        (
+            routes[operation.routing_operation_id].cycle_time_seconds
+            * (operation.planned_qty - operation.completed_qty)
+            + (
+                routes[operation.routing_operation_id].setup_time_seconds
+                if operation.actual_start is None
+                else Decimal("0")
+            )
+        )
+        / Decimal("60")
+        for operation in overdue
+    )
+
+    assert overdue
+    assert cnc.planned_load_minutes == expected_minutes
+    assert {item.id for item in overdue}.issubset(set(cnc.evidence_operation_ids))
+    assert any(
+        warning.code == "overdue_operation_backlog_estimated"
+        for warning in report.coverage_warnings
+    )
+
+
 def test_calendar_closure_removes_the_full_shift_capacity(tmp_path):
     _dataset, data = _analysis_input(tmp_path)
     friday = date(2026, 12, 18)
@@ -77,8 +116,33 @@ def test_remaining_quantity_and_routing_standard_create_daily_load(tmp_path):
     report = analyze_factory(data, planning_start=tuesday, horizon_days=1)
     cnc = _finding(report, "020", tuesday)
     expected_minutes = Decimal("4360") / Decimal("60")
+    routes = {route.id: route for route in data.routing_operations}
+    overdue_cnc = [
+        operation
+        for operation in data.work_order_operations
+        if operation.work_center_id == cnc.work_center_id
+        and operation.planned_finish is not None
+        and operation.planned_finish.date() < tuesday
+        and operation.planned_qty > operation.completed_qty
+        and operation.status.casefold() not in {"completed", "done", "closed"}
+    ]
+    backlog_minutes = sum(
+        (
+            routes[operation.routing_operation_id].cycle_time_seconds
+            * (operation.planned_qty - operation.completed_qty)
+            + (
+                routes[operation.routing_operation_id].setup_time_seconds
+                if operation.actual_start is None
+                else Decimal("0")
+            )
+        )
+        / Decimal("60")
+        for operation in overdue_cnc
+    )
+    expected_minutes += backlog_minutes
 
     assert abs(cnc.planned_load_minutes - expected_minutes) < Decimal("0.0001")
+    assert {item.id for item in overdue_cnc}.issubset(set(cnc.evidence_operation_ids))
     assert cnc.evidence_operation_ids
     assert cnc.utilization_percent is not None
     assert cnc.status == "within_capacity"
