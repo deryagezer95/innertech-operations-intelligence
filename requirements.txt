@@ -1,0 +1,2 @@
+# Runtime dependency for .xlsx source inspection.
+openpyxl>=3.1,<4
