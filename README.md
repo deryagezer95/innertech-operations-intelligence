@@ -241,7 +241,7 @@ The market-positioning hypothesis, founder-led business risks, adoption-friction
 
 ## Canonical manufacturing data model
 
-The v1 entities, relationships, units, time rules, data lineage, validation rules and incremental implementation slices are documented in [Canonical Manufacturing Data Model](docs/domain-model-v1.md). Python dataclass models are implemented alongside the original prototype. The first sales-order import path and local SQLite persistence are implemented; the remaining production, capacity, material and procurement entities still need persistence, analysis services and end-to-end workflows.
+The v1 entities, relationships, units, time rules, data lineage, validation rules and incremental implementation slices are documented in [Canonical Manufacturing Data Model](docs/domain-model-v1.md). Python dataclass models for the manufacturing entities are implemented. A reference-factory workbook can be converted to canonical records and persisted transactionally in local SQLite, with company-scoped readback APIs. The first rule-based production-flow and material-availability analysis slice is now implemented; capacity/bottleneck analysis, a general customer-file onboarding workflow and the manager-facing application remain in development.
 
 ## Synthetic reference factory dataset
 
@@ -269,7 +269,7 @@ for issue in preview.issues:
     print(issue.worksheet, issue.row_number, issue.field, issue.message)
 ```
 
-The reader checks all 31 required worksheets, required headers, duplicate or missing primary keys, declared foreign-key relationships and the scenario reference date. It retains source worksheet row numbers so issues can be traced back to Excel. This is the strict reference-workbook reader only: it does not yet create every canonical domain object, persist all factory entities or provide the configurable upload/mapping UI.
+The reader checks all 31 required worksheets, required headers, duplicate or missing primary keys, declared foreign-key relationships and the scenario reference date. It retains source worksheet row numbers so issues can be traced back to Excel. The reader itself is a read-only validation layer; typed conversion and transactional persistence are provided by the separate adapter and store modules. It is not yet a configurable upload/mapping UI.
 
 ## Convert the synthetic workbook to canonical domain records
 
@@ -284,7 +284,7 @@ print(len(dataset.sales_orders), len(dataset.production_orders))
 print(len(dataset.material_requirements), len(dataset.purchase_orders))
 ```
 
-The adapter converts all operational worksheets into the existing `domain_models.py` dataclasses, maps source IDs to stable UUIDs, preserves cross-entity relationships, and retains scenario metadata. It refuses a preview with structural or reference issues. This is an in-memory conversion only: it does not write to SQLite, replace customer-specific mapping profiles, or provide a general-purpose multi-workbook importer.
+The adapter converts all operational worksheets into the existing `domain_models.py` dataclasses, maps source IDs to stable UUIDs, preserves cross-entity relationships, and retains scenario metadata and original source rows. It refuses a preview with structural or reference issues. The adapter itself is an in-memory conversion step; the separate `FactoryDatasetStore` persists the converted dataset and its source lineage. This is still a strict reference-workbook pipeline, not a general-purpose customer-file importer.
 
 ## Persist the validated reference factory workbook (development module)
 
