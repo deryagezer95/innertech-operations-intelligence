@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date
 from uuid import UUID
 
 from factory_analysis import (
@@ -32,7 +31,6 @@ def analyze_order_risk(
     lines_by_id = {line.id: line for line in data.sales_order_lines}
     production_by_id = {order.id: order for order in data.production_orders}
 
-    line_ids_by_order: dict[UUID, set[UUID]] = defaultdict(set)
     demands_by_order: dict[UUID, list] = defaultdict(list)
     production_ids_by_order: dict[UUID, set[UUID]] = defaultdict(set)
 
@@ -41,7 +39,6 @@ def analyze_order_risk(
         if line is None or line.sales_order_id not in orders_by_id:
             continue
         demands_by_order[line.sales_order_id].append(demand)
-        line_ids_by_order[line.sales_order_id].add(line.id)
         if demand.production_order_id in production_by_id:
             production_ids_by_order[line.sales_order_id].add(demand.production_order_id)
 
