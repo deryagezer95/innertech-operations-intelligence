@@ -111,6 +111,45 @@ DEFAULT_FIELD_DEFINITIONS: tuple[FieldDefinition, ...] = (
         "sales_order_line.unit_price",
         ("unit price", "price per unit", "birim fiyat", "birim tutar"),
     ),
+    FieldDefinition(
+        "customer.external_code",
+        (
+            "customer code",
+            "client code",
+            "account code",
+            "customer no",
+            "musteri kodu",
+            "cari kod",
+            "cari kodu",
+        ),
+    ),
+    FieldDefinition(
+        "product.product_type",
+        ("product type", "item type", "product category", "urun tipi", "malzeme tipi"),
+    ),
+    FieldDefinition(
+        "product.base_uom",
+        (
+            "base unit",
+            "base uom",
+            "stock unit",
+            "default unit",
+            "temel birim",
+            "stok birimi",
+            "ana birim",
+        ),
+    ),
+    FieldDefinition(
+        "sales_order_line.line_number",
+        (
+            "line no",
+            "line number",
+            "line item no",
+            "item line",
+            "satir no",
+            "kalem no",
+        ),
+    ),
 )
 
 
