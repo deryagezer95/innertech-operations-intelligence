@@ -1,2 +1,4 @@
 # Runtime dependency for .xlsx source inspection.
 openpyxl>=3.1,<4
+# IANA time-zone database for ZoneInfo on Windows and minimal Linux containers.
+tzdata>=2024.1
