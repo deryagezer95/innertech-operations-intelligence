@@ -94,6 +94,14 @@ Install the Excel reader dependency:
 python -m pip install -r requirements.txt
 ```
 
+## Column mapping suggestions (development module)
+
+The standalone `field_mapper.py` module can suggest canonical fields for known English and Turkish source-column labels using an explicit alias catalogue.
+
+It deliberately avoids fuzzy matching. Unknown labels remain unmatched, aliases shared by multiple canonical fields are marked ambiguous, duplicate source headers are flagged, and multiple source columns targeting one canonical field are marked as a collision. Every result is a suggestion only; a user-facing workflow must collect confirmation before saving a mapping profile.
+
+This module currently provides deterministic suggestions as a Python function. It is not yet connected to the source inspector, a mapping interface, or an import pipeline.
+
 ## Generate demonstration data
 
 A generator creates ten example orders covering completed, overdue, forecast-risk, low-buffer, on-track and missing-estimate scenarios.
