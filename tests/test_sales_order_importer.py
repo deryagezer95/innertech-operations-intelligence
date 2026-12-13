@@ -521,3 +521,25 @@ def test_rejects_non_uuid_site_id(tmp_path):
             site_id="not-a-uuid",
             header_row=1,
         )
+
+
+
+def test_importer_infers_name_of_single_excel_worksheet_when_omitted(tmp_path):
+    path = tmp_path / "single_sheet.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Orders"
+    sheet.append(list(HEADERS))
+    sheet.append(list(valid_row(order="SO-520")))
+    workbook.save(path)
+    workbook.close()
+
+    result = import_sales_orders(
+        path,
+        profile=make_profile(),
+        site_id=SITE_ID,
+        header_row=1,
+    )
+
+    assert result.is_valid is True
+    assert result.source_records[0].sheet_name == "Orders"
