@@ -1,46 +1,118 @@
 # InnerTech Operations Intelligence
 
-AI-native operational intelligence systems for B2B businesses.
+A CSV-based operational intelligence prototype for B2B order-to-delivery workflows.
 
-## Vision
+## Product direction
 
-InnerTech helps businesses turn fragmented operational data into
-structured, measurable and AI-assisted workflows.
+**Order-to-Delivery Intelligence** is designed to help manufacturing, trading and export businesses identify delivery risks, understand which orders need attention, and prioritize operational action using the order data they already maintain.
 
-## Initial Problem
+The product is intended to complement existing ERP and spreadsheet workflows, not replace an ERP system.
 
-Order-to-delivery operations are often distributed across:
+## Current capabilities
 
-- Email
-- Excel
-- ERP
-- CRM
-- Documents
-- Manual communication
+The current command-line prototype can:
 
-## Initial Product
+- Import order records from a CSV file.
+- Validate required fields, dates, quantities, headers and duplicate order IDs.
+- Reject the full import when invalid records are found, while reporting the detected validation errors.
+- Classify active orders as overdue, forecast delay risk, low buffer, insufficient data or confirmed on track.
+- Separate completed orders from active operational work.
+- Produce a management-facing report with portfolio metrics, delivery health indicators, explanations and recommended action groups.
 
-Order-to-Delivery Intelligence.
+The report groups work into:
 
-The first prototype will transform incoming order information into
-structured, validated operational data.
+- **Immediate Action**
+- **Review**
+- **Monitor**
+- **Data Check Required**
+- **No Action Required**
 
-## Initial Workflow
+## Current workflow
 
-Email
-→ AI extraction
-→ Structured JSON
-→ Validation
-→ Database
-→ Operational insight
+```text
+CSV order data
+    -> Data validation
+    -> Order and delivery risk analysis
+    -> Operational report
+    -> Recommended action groups
+```
 
-## Current Phase
+## CSV input format
 
-Technical Foundation + Prototype
+By default, the application reads `data/orders.csv`.
 
-## Long-Term Direction
+| Column | Requirement | Description |
+|---|---|---|
+| `order_id` | Required | Unique order identifier |
+| `customer` | Required | Customer name |
+| `product` | Required | Product or item |
+| `quantity` | Required | Positive whole number |
+| `delivery_date` | Required | Delivery deadline in `YYYY-MM-DD` format |
+| `status` | Required | Current order status |
+| `estimated_completion_date` | Optional | Estimated completion date in `YYYY-MM-DD` format; may be blank |
 
-Service
-→ Productized Service
-→ AI Operations System
-→ SaaS Platform
+The importer supports UTF-8 CSV files, including files with a UTF-8 BOM. Duplicate order IDs are checked without case sensitivity. If any record is invalid, the import is rejected rather than returning a partial order list.
+
+## Run the application
+
+Use Python 3.10 or later.
+
+Create and activate a virtual environment (PowerShell):
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+Run the report:
+
+```powershell
+python src/app.py
+```
+
+Run the test suite:
+
+```powershell
+python -m pytest -v
+```
+
+## Generate demonstration data
+
+A generator creates ten example orders covering completed, overdue, forecast-risk, low-buffer, on-track and missing-estimate scenarios.
+
+```powershell
+python scripts/generate_demo_orders.py
+python src/app.py
+```
+
+**Note:** The generator overwrites `data/orders.csv`. Back up any business data in that file before running it.
+
+## Report metric definitions
+
+- **Overdue orders:** Active orders whose delivery deadline has passed.
+- **Forecast delay risks:** Active orders whose estimated completion date is later than the delivery deadline, excluding orders already classified as overdue.
+- **Low-buffer orders:** Active orders estimated to finish on the delivery deadline.
+- **Missing completion estimates:** Active orders without an estimated completion date, unless they are already overdue.
+- **Confirmed on-track orders:** Active orders with an estimated completion date earlier than the delivery deadline.
+- **Deliveries due in the next 3 days:** Active orders due today through three days from the report date.
+- **High priority orders:** Active orders at least seven days late.
+
+The delivery-health categories are mutually exclusive in the report, so their counts reconcile to the number of active orders.
+
+## Current limitations
+
+This is a **technical prototype**, not a production-ready SaaS product. The current version:
+
+- Uses a local CSV file as its data source.
+- Runs as a command-line application.
+- Does not yet connect to email, ERP, CRM or external business systems.
+- Does not yet include AI-based document extraction, a database, a web interface or automated notifications.
+- Provides rule-based operational analysis; it does not make decisions or take actions on behalf of a business.
+
+These are potential future development areas and are not part of the current implemented feature set.
+
+## Development direction
+
+The product will be validated around a narrow operational problem before expanding its scope:
+
+**Service -> Productized Service -> AI Operations System -> SaaS Platform**
