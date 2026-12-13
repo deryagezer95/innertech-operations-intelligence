@@ -88,11 +88,13 @@ It reports worksheet names, a candidate header row, column names, a small row pr
 
 This module currently inspects files only. It does not import business records, save mapping profiles, write to a database or connect to the command-line reporting workflow.
 
-Install the Excel reader dependency:
+Install the project dependencies (Excel workbook reader and IANA time-zone database):
 
 ```powershell
 python -m pip install -r requirements.txt
 ```
+
+The `tzdata` package supplies IANA time-zone definitions for Windows environments where the operating system does not expose an IANA zone database to Python's `zoneinfo` module.
 
 ## Source inspection and column mapping workflow (development modules)
 
