@@ -202,3 +202,42 @@ class Machine:
         _require_text(self.code, "code")
         _require_text(self.name, "name")
         _require_text(self.machine_type, "machine_type")
+
+
+@dataclass(frozen=True)
+class Routing:
+    product_id: UUID
+    version: str
+    status: str
+    effective_from: date
+    effective_to: date | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.version, "version")
+        _require_text(self.status, "status")
+        if (
+            self.effective_to is not None
+            and self.effective_to < self.effective_from
+        ):
+            raise ValueError("effective_to cannot be before effective_from.")
+
+
+@dataclass(frozen=True)
+class RoutingOperation:
+    routing_id: UUID
+    sequence: int
+    operation_code: str
+    work_center_id: UUID
+    setup_time_seconds: Decimal
+    cycle_time_seconds: Decimal
+    output_uom: str
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        if self.sequence <= 0:
+            raise ValueError("sequence must be greater than zero.")
+        _require_text(self.operation_code, "operation_code")
+        _require_non_negative(self.setup_time_seconds, "setup_time_seconds")
+        _require_non_negative(self.cycle_time_seconds, "cycle_time_seconds")
+        _require_text(self.output_uom, "output_uom")
