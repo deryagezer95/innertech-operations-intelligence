@@ -34,7 +34,7 @@ def build_mapping_profile(
     normalized_columns: dict[str, list[str]] = {}
     for column in sheet.columns:
         if column is not None and column.strip():
-            normalized_columns.setdefault(normalize_column_label(column), []).append(column)
+            normalized_columns.setdefault(normalize_column_label(column), []).append(column.strip())
 
     selected_sources: set[str] = set()
     selected_targets: set[str] = set()
