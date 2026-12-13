@@ -12,6 +12,9 @@ from priority_engine import calculate_priority
 
 
 def describe_delivery_timing(order) -> str:
+    if order.is_completed:
+        return "Completed"
+
     days = calculate_days_until_delivery(order)
 
     if days < 0:
