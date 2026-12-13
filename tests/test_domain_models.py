@@ -34,6 +34,10 @@ from domain_models import (
     PurchaseOrderLine,
     GoodsReceipt,
     GoodsReceiptLine,
+    SourceSystem,
+    MappingProfile,
+    ImportBatch,
+    SourceRecord,
 )
 
 
@@ -1137,3 +1141,138 @@ def test_goods_receipt_line_rejects_blank_unit():
             Decimal("10"),
             " ",
         )
+
+
+def test_source_system_identifies_company_data_origin():
+    source = SourceSystem(
+        company_id=UUID(int=901),
+        name="Factory ERP Export",
+        system_type="erp",
+    )
+
+    assert isinstance(source.id, UUID)
+    assert source.company_id == UUID(int=901)
+    assert source.system_type == "erp"
+
+
+def test_source_system_rejects_blank_name():
+    with pytest.raises(ValueError, match="name"):
+        SourceSystem(UUID(int=901), " ", "erp")
+
+
+def test_mapping_profile_stores_column_mapping_and_version():
+    profile = MappingProfile(
+        company_id=UUID(int=901),
+        name="ERP Orders v1",
+        version=1,
+        source_system_id=UUID(int=902),
+        mapping_definition=(
+            ("Order No", "order_number"),
+            ("Requested Date", "requested_delivery_date"),
+        ),
+    )
+
+    assert isinstance(profile.id, UUID)
+    assert profile.version == 1
+    assert profile.mapping_definition[0] == ("Order No", "order_number")
+
+
+def test_mapping_profile_rejects_zero_version():
+    with pytest.raises(ValueError, match="version must be greater than zero"):
+        MappingProfile(
+            UUID(int=901),
+            "Invalid Mapping",
+            0,
+            (("Order", "order_number"),),
+        )
+
+
+def test_mapping_profile_rejects_empty_mapping():
+    with pytest.raises(ValueError, match="mapping_definition cannot be empty"):
+        MappingProfile(UUID(int=901), "Empty Mapping", 1, ())
+
+
+def test_mapping_profile_rejects_duplicate_source_columns_case_insensitively():
+    with pytest.raises(ValueError, match="duplicate source fields"):
+        MappingProfile(
+            UUID(int=901),
+            "Duplicate Mapping",
+            1,
+            (
+                ("Order No", "order_number"),
+                (" order no ", "external_order_number"),
+            ),
+        )
+
+
+def test_mapping_profile_rejects_blank_canonical_field():
+    with pytest.raises(ValueError, match="canonical_field"):
+        MappingProfile(
+            UUID(int=901),
+            "Invalid Mapping",
+            1,
+            (("Order No", " "),),
+        )
+
+
+def test_import_batch_records_source_checksum_and_import_time():
+    batch = ImportBatch(
+        company_id=UUID(int=901),
+        source_file_name="orders.xlsx",
+        checksum="sha256:abc123",
+        status="validated",
+        imported_at=datetime(2026, 12, 14, 9, tzinfo=timezone.utc),
+        source_system_id=UUID(int=902),
+    )
+
+    assert isinstance(batch.id, UUID)
+    assert batch.source_file_name == "orders.xlsx"
+    assert batch.checksum == "sha256:abc123"
+    assert batch.status == "validated"
+
+
+def test_import_batch_rejects_blank_checksum():
+    with pytest.raises(ValueError, match="checksum"):
+        ImportBatch(
+            UUID(int=901),
+            "orders.xlsx",
+            " ",
+            "received",
+            datetime(2026, 12, 14, 9, tzinfo=timezone.utc),
+        )
+
+
+def test_import_batch_requires_timezone_aware_import_time():
+    with pytest.raises(ValueError, match="imported_at must include timezone"):
+        ImportBatch(
+            UUID(int=901),
+            "orders.xlsx",
+            "sha256:abc123",
+            "received",
+            datetime(2026, 12, 14, 9),
+        )
+
+
+def test_source_record_tracks_workbook_sheet_and_row():
+    record = SourceRecord(
+        import_batch_id=UUID(int=903),
+        row_number=7,
+        raw_payload='{"Order No":"SO-100","Qty":"25"}',
+        sheet_name="Open Orders",
+        source_record_key="SO-100",
+    )
+
+    assert isinstance(record.id, UUID)
+    assert record.row_number == 7
+    assert record.sheet_name == "Open Orders"
+    assert record.source_record_key == "SO-100"
+
+
+def test_source_record_rejects_zero_row_number():
+    with pytest.raises(ValueError, match="row_number must be greater than zero"):
+        SourceRecord(UUID(int=903), 0, '{"Order No":"SO-100"}')
+
+
+def test_source_record_rejects_blank_raw_payload():
+    with pytest.raises(ValueError, match="raw_payload"):
+        SourceRecord(UUID(int=903), 1, " ")
