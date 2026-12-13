@@ -127,3 +127,30 @@ def test_rejects_blank_alias():
 
 def test_empty_column_list_returns_empty_tuple():
     assert suggest_column_mappings([]) == ()
+
+
+
+def test_maps_customer_external_code_aliases():
+    results = suggest_column_mappings(["Customer Code", "Cari Kodu"])
+
+    assert [item.canonical_field for item in results] == [
+        "customer.external_code",
+        "customer.external_code",
+    ]
+    assert all(item.status == "collision" for item in results)
+
+
+def test_maps_product_type_and_base_unit_aliases():
+    results = suggest_column_mappings(["Ürün Tipi", "Temel Birim"])
+
+    assert [item.canonical_field for item in results] == [
+        "product.product_type",
+        "product.base_uom",
+    ]
+
+
+def test_maps_explicit_sales_order_line_number():
+    result = suggest_column_mappings(["Kalem No"])[0]
+
+    assert result.canonical_field == "sales_order_line.line_number"
+    assert result.status == "suggested"
