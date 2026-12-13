@@ -10,6 +10,21 @@ import sqlite3
 
 from domain_models import ImportBatch, SourceRecord
 from factory_dataset_adapter import FactoryDataset, FactorySourceRow
+from domain_models import (
+    DowntimeEvent,
+    InventoryBalance,
+    Machine,
+    Material,
+    MaterialRequirement,
+    ProductionOrder,
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Routing,
+    RoutingOperation,
+    Supplier,
+    WorkCenter,
+    WorkOrderOperation,
+)
 from operational_store import (
     OperationalStore,
     OperationalStoreConflictError,
@@ -911,6 +926,336 @@ class FactoryDatasetStore(OperationalStore):
             (str(company_id),),
         ).fetchone()[0]
         return result
+
+    def list_production_orders_for_company(
+        self, company_id: UUID
+    ) -> tuple[ProductionOrder, ...]:
+        """Read production orders through a company-scoped query."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT id, company_id, site_id, production_number, product_id,
+                   planned_qty, completed_qty, status, planned_start, planned_finish
+            FROM production_orders WHERE company_id = ?
+            ORDER BY production_number
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            ProductionOrder(
+                id=UUID(row["id"]), company_id=UUID(row["company_id"]),
+                site_id=UUID(row["site_id"]), production_number=row["production_number"],
+                product_id=UUID(row["product_id"]), planned_qty=Decimal(row["planned_qty"]),
+                completed_qty=Decimal(row["completed_qty"]), status=row["status"],
+                planned_start=datetime.fromisoformat(row["planned_start"]) if row["planned_start"] else None,
+                planned_finish=datetime.fromisoformat(row["planned_finish"]) if row["planned_finish"] else None,
+            )
+            for row in rows
+        )
+
+    def list_work_centers_for_company(
+        self, company_id: UUID
+    ) -> tuple[WorkCenter, ...]:
+        """Read a company's work centers, excluding other companies' sites."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT w.id, w.site_id, w.code, w.name, w.capacity_uom, w.active
+            FROM work_centers w JOIN sites s ON s.id = w.site_id
+            WHERE s.company_id = ? ORDER BY s.code_key, w.code_key
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            WorkCenter(
+                id=UUID(row["id"]), site_id=UUID(row["site_id"]),
+                code=row["code"], name=row["name"], capacity_uom=row["capacity_uom"],
+                active=bool(row["active"]),
+            )
+            for row in rows
+        )
+
+    def list_machines_for_company(
+        self, company_id: UUID
+    ) -> tuple[Machine, ...]:
+        """Read a company's machines and their work-center assignments."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT m.id, m.site_id, m.work_center_id, m.code, m.name,
+                   m.machine_type, m.active
+            FROM machines m JOIN sites s ON s.id = m.site_id
+            WHERE s.company_id = ? ORDER BY s.code_key, m.code_key
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            Machine(
+                id=UUID(row["id"]), site_id=UUID(row["site_id"]),
+                work_center_id=UUID(row["work_center_id"]), code=row["code"],
+                name=row["name"], machine_type=row["machine_type"],
+                active=bool(row["active"]),
+            )
+            for row in rows
+        )
+
+    def list_routings_for_company(
+        self, company_id: UUID
+    ) -> tuple[Routing, ...]:
+        """Read product routings within one company boundary."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT r.id, r.product_id, r.version, r.status,
+                   r.effective_from, r.effective_to
+            FROM routings r JOIN products p ON p.id = r.product_id
+            WHERE p.company_id = ? ORDER BY p.sku_key, r.version
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            Routing(
+                id=UUID(row["id"]), product_id=UUID(row["product_id"]),
+                version=row["version"], status=row["status"],
+                effective_from=date.fromisoformat(row["effective_from"]),
+                effective_to=date.fromisoformat(row["effective_to"]) if row["effective_to"] else None,
+            )
+            for row in rows
+        )
+
+    def list_routing_operations_for_company(
+        self, company_id: UUID
+    ) -> tuple[RoutingOperation, ...]:
+        """Read routing steps constrained by the owning product company."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT o.id, o.routing_id, o.sequence, o.operation_code,
+                   o.work_center_id, o.setup_time_seconds, o.cycle_time_seconds,
+                   o.output_uom
+            FROM routing_operations o
+            JOIN routings r ON r.id = o.routing_id
+            JOIN products p ON p.id = r.product_id
+            WHERE p.company_id = ?
+            ORDER BY r.id, o.sequence
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            RoutingOperation(
+                id=UUID(row["id"]), routing_id=UUID(row["routing_id"]),
+                sequence=row["sequence"], operation_code=row["operation_code"],
+                work_center_id=UUID(row["work_center_id"]),
+                setup_time_seconds=Decimal(row["setup_time_seconds"]),
+                cycle_time_seconds=Decimal(row["cycle_time_seconds"]),
+                output_uom=row["output_uom"],
+            )
+            for row in rows
+        )
+
+    def list_work_order_operations_for_company(
+        self, company_id: UUID
+    ) -> tuple[WorkOrderOperation, ...]:
+        """Read shop-floor operations through their production-order ownership."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT w.id, w.production_order_id, w.routing_operation_id,
+                   w.sequence, w.work_center_id, w.machine_id, w.planned_qty,
+                   w.completed_qty, w.status, w.planned_start, w.planned_finish,
+                   w.actual_start, w.actual_finish
+            FROM work_order_operations w
+            JOIN production_orders p ON p.id = w.production_order_id
+            WHERE p.company_id = ?
+            ORDER BY p.production_number, w.sequence
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            WorkOrderOperation(
+                id=UUID(row["id"]), production_order_id=UUID(row["production_order_id"]),
+                routing_operation_id=UUID(row["routing_operation_id"]),
+                sequence=row["sequence"], work_center_id=UUID(row["work_center_id"]),
+                machine_id=UUID(row["machine_id"]) if row["machine_id"] else None,
+                planned_qty=Decimal(row["planned_qty"]),
+                completed_qty=Decimal(row["completed_qty"]), status=row["status"],
+                planned_start=datetime.fromisoformat(row["planned_start"]) if row["planned_start"] else None,
+                planned_finish=datetime.fromisoformat(row["planned_finish"]) if row["planned_finish"] else None,
+                actual_start=datetime.fromisoformat(row["actual_start"]) if row["actual_start"] else None,
+                actual_finish=datetime.fromisoformat(row["actual_finish"]) if row["actual_finish"] else None,
+            )
+            for row in rows
+        )
+
+    def list_downtime_events_for_company(
+        self, company_id: UUID
+    ) -> tuple[DowntimeEvent, ...]:
+        """Read downtime by site and preserve optional machine/work-center scope."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT d.id, d.site_id, d.machine_id, d.work_center_id,
+                   d.start_at, d.end_at, d.downtime_type, d.planned, d.reason_code
+            FROM downtime_events d JOIN sites s ON s.id = d.site_id
+            WHERE s.company_id = ? ORDER BY d.start_at, d.id
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            DowntimeEvent(
+                id=UUID(row["id"]), site_id=UUID(row["site_id"]),
+                machine_id=UUID(row["machine_id"]) if row["machine_id"] else None,
+                work_center_id=UUID(row["work_center_id"]) if row["work_center_id"] else None,
+                start_at=datetime.fromisoformat(row["start_at"]),
+                end_at=datetime.fromisoformat(row["end_at"]) if row["end_at"] else None,
+                downtime_type=row["downtime_type"], planned=bool(row["planned"]),
+                reason_code=row["reason_code"],
+            )
+            for row in rows
+        )
+
+    def list_materials_for_company(
+        self, company_id: UUID
+    ) -> tuple[Material, ...]:
+        """Read material masters within one company boundary."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT id, company_id, material_code, name, base_uom, active
+            FROM materials WHERE company_id = ? ORDER BY material_code_key
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            Material(
+                id=UUID(row["id"]), company_id=UUID(row["company_id"]),
+                material_code=row["material_code"], name=row["name"],
+                base_uom=row["base_uom"], active=bool(row["active"]),
+            )
+            for row in rows
+        )
+
+    def list_material_requirements_for_company(
+        self, company_id: UUID
+    ) -> tuple[MaterialRequirement, ...]:
+        """Read production material demand without crossing company boundaries."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT r.id, r.production_order_id, r.material_id, r.required_qty,
+                   r.allocated_qty, r.uom, r.required_at, r.work_order_operation_id
+            FROM material_requirements r
+            JOIN production_orders p ON p.id = r.production_order_id
+            WHERE p.company_id = ? ORDER BY r.required_at, r.id
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            MaterialRequirement(
+                id=UUID(row["id"]), production_order_id=UUID(row["production_order_id"]),
+                material_id=UUID(row["material_id"]),
+                required_qty=Decimal(row["required_qty"]),
+                allocated_qty=Decimal(row["allocated_qty"]), uom=row["uom"],
+                required_at=datetime.fromisoformat(row["required_at"]) if row["required_at"] else None,
+                work_order_operation_id=UUID(row["work_order_operation_id"]) if row["work_order_operation_id"] else None,
+            )
+            for row in rows
+        )
+
+    def list_inventory_balances_for_company(
+        self, company_id: UUID
+    ) -> tuple[InventoryBalance, ...]:
+        """Read stock snapshots scoped to materials owned by one company."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT b.id, b.material_id, b.inventory_location_id, b.on_hand_qty,
+                   b.reserved_qty, b.uom, b.as_of_at
+            FROM inventory_balances b
+            JOIN materials m ON m.id = b.material_id
+            WHERE m.company_id = ? ORDER BY b.as_of_at, b.id
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            InventoryBalance(
+                id=UUID(row["id"]), material_id=UUID(row["material_id"]),
+                inventory_location_id=UUID(row["inventory_location_id"]),
+                on_hand_qty=Decimal(row["on_hand_qty"]),
+                reserved_qty=Decimal(row["reserved_qty"]), uom=row["uom"],
+                as_of_at=datetime.fromisoformat(row["as_of_at"]),
+            )
+            for row in rows
+        )
+
+    def list_suppliers_for_company(
+        self, company_id: UUID
+    ) -> tuple[Supplier, ...]:
+        """Read supplier masters within one company boundary."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT id, company_id, supplier_code, name, active
+            FROM suppliers WHERE company_id = ? ORDER BY supplier_code_key
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            Supplier(
+                id=UUID(row["id"]), company_id=UUID(row["company_id"]),
+                supplier_code=row["supplier_code"], name=row["name"],
+                active=bool(row["active"]),
+            )
+            for row in rows
+        )
+
+    def list_purchase_orders_for_company(
+        self, company_id: UUID
+    ) -> tuple[PurchaseOrder, ...]:
+        """Read supplier purchase orders within one company boundary."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT id, company_id, site_id, supplier_id, po_number,
+                   order_date, status, currency
+            FROM purchase_orders WHERE company_id = ? ORDER BY order_date, po_number_key
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            PurchaseOrder(
+                id=UUID(row["id"]), company_id=UUID(row["company_id"]),
+                site_id=UUID(row["site_id"]), supplier_id=UUID(row["supplier_id"]),
+                po_number=row["po_number"], order_date=date.fromisoformat(row["order_date"]),
+                status=row["status"], currency=row["currency"],
+            )
+            for row in rows
+        )
+
+    def list_purchase_order_lines_for_company(
+        self, company_id: UUID
+    ) -> tuple[PurchaseOrderLine, ...]:
+        """Read purchase-order lines through their company-owned header."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT l.id, l.purchase_order_id, l.line_number, l.material_id,
+                   l.ordered_qty, l.uom, l.promised_date
+            FROM purchase_order_lines l
+            JOIN purchase_orders p ON p.id = l.purchase_order_id
+            WHERE p.company_id = ? ORDER BY p.po_number_key, l.line_number
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            PurchaseOrderLine(
+                id=UUID(row["id"]), purchase_order_id=UUID(row["purchase_order_id"]),
+                line_number=row["line_number"], material_id=UUID(row["material_id"]),
+                ordered_qty=Decimal(row["ordered_qty"]), uom=row["uom"],
+                promised_date=date.fromisoformat(row["promised_date"]) if row["promised_date"] else None,
+            )
+            for row in rows
+        )
 
     def list_factory_source_links(
         self,
