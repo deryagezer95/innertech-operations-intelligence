@@ -4,6 +4,9 @@ from uuid import UUID, uuid4
 import pytest
 
 from domain_models import MappingProfile
+from mapping_profile_builder import build_mapping_profile
+from source_inspector import PreviewRow
+from source_mapping_preview import SheetMappingPreview
 from mapping_profile_store import (
     MappingProfileConflictError,
     MappingProfileStorageError,
@@ -238,3 +241,38 @@ def test_rejects_database_created_by_newer_schema_version(tmp_path):
 def test_rejects_blank_database_path():
     with pytest.raises(ValueError, match="database_path must not be blank"):
         MappingProfileStore("   ")
+
+
+
+def test_persists_profile_created_from_explicit_column_confirmations(tmp_path):
+    sheet = SheetMappingPreview(
+        name="Orders",
+        header_row=1,
+        columns=("Sipariş No", "Müşteri"),
+        preview_rows=(
+            PreviewRow(row_number=1, values=("Sipariş No", "Müşteri")),
+            PreviewRow(row_number=2, values=("SO-300", "Örnek Müşteri")),
+        ),
+        suggestions=(),
+        hidden=False,
+        warnings=(),
+    )
+    profile = build_mapping_profile(
+        sheet,
+        company_id=COMPANY_A,
+        name="Turkish ERP Orders",
+        version=1,
+        confirmed_mappings=(
+            ("Sipariş No", "sales_order.order_number"),
+            ("Müşteri", "customer.name"),
+        ),
+    )
+    database = tmp_path / "profiles.db"
+
+    with MappingProfileStore(database) as store:
+        store.save(profile)
+
+    with MappingProfileStore(database) as reopened:
+        restored = reopened.get_by_id(profile.id, company_id=COMPANY_A)
+
+    assert restored == profile
