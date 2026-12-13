@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from uuid import UUID
 
@@ -19,6 +19,10 @@ from domain_models import (
     RoutingOperation,
     WorkOrderOperation,
     OperationEvent,
+    WorkCalendar,
+    Shift,
+    CalendarException,
+    DowntimeEvent,
 )
 
 
@@ -552,5 +556,212 @@ def test_operation_event_rejects_blank_reason_code():
             UUID(int=401),
             "paused",
             datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+            reason_code=" ",
+        )
+
+
+def test_work_calendar_belongs_to_site_and_has_timezone():
+    calendar = WorkCalendar(UUID(int=501), "Main Plant Calendar", "Europe/Istanbul")
+
+    assert isinstance(calendar.id, UUID)
+    assert calendar.site_id == UUID(int=501)
+    assert calendar.timezone == "Europe/Istanbul"
+
+
+def test_work_calendar_rejects_blank_timezone():
+    with pytest.raises(ValueError, match="timezone"):
+        WorkCalendar(UUID(int=501), "Main Calendar", " ")
+
+
+def test_shift_defines_local_weekday_and_time_window():
+    shift = Shift(
+        work_calendar_id=UUID(int=502),
+        name="Day Shift",
+        weekday=0,
+        start_local_time=time(8, 0),
+        end_local_time=time(17, 0),
+        effective_from=date(2026, 1, 1),
+    )
+
+    assert shift.weekday == 0
+    assert shift.ends_next_day is False
+    assert shift.start_local_time == time(8, 0)
+
+
+def test_shift_supports_overnight_work():
+    shift = Shift(
+        UUID(int=502),
+        "Night Shift",
+        4,
+        time(22, 0),
+        time(6, 0),
+        date(2026, 1, 1),
+    )
+
+    assert shift.ends_next_day is True
+
+
+def test_shift_rejects_weekday_outside_seven_day_range():
+    with pytest.raises(ValueError, match="weekday must be between"):
+        Shift(
+            UUID(int=502),
+            "Invalid Shift",
+            7,
+            time(8, 0),
+            time(17, 0),
+            date(2026, 1, 1),
+        )
+
+
+def test_shift_rejects_identical_start_and_end_times():
+    with pytest.raises(ValueError, match="same start and end"):
+        Shift(
+            UUID(int=502),
+            "Zero Shift",
+            0,
+            time(8, 0),
+            time(8, 0),
+            date(2026, 1, 1),
+        )
+
+
+def test_shift_rejects_invalid_effective_date_range():
+    with pytest.raises(ValueError, match="effective_to cannot be before"):
+        Shift(
+            UUID(int=502),
+            "Invalid Date Shift",
+            0,
+            time(8, 0),
+            time(17, 0),
+            date(2026, 12, 31),
+            date(2026, 1, 1),
+        )
+
+
+def test_calendar_exception_records_timezone_aware_closure():
+    exception = CalendarException(
+        work_calendar_id=UUID(int=502),
+        start_at=datetime(2026, 12, 25, 0, tzinfo=timezone.utc),
+        end_at=datetime(2026, 12, 26, 0, tzinfo=timezone.utc),
+        exception_type="holiday",
+        reason="Public holiday",
+    )
+
+    assert isinstance(exception.id, UUID)
+    assert exception.exception_type == "holiday"
+    assert exception.end_at > exception.start_at
+
+
+def test_calendar_exception_rejects_naive_timestamps():
+    with pytest.raises(ValueError, match="start_at must include timezone"):
+        CalendarException(
+            UUID(int=502),
+            datetime(2026, 12, 25, 0),
+            datetime(2026, 12, 26, 0, tzinfo=timezone.utc),
+            "holiday",
+        )
+
+
+def test_calendar_exception_rejects_end_before_start():
+    with pytest.raises(ValueError, match="end_at must be after"):
+        CalendarException(
+            UUID(int=502),
+            datetime(2026, 12, 26, 0, tzinfo=timezone.utc),
+            datetime(2026, 12, 25, 0, tzinfo=timezone.utc),
+            "closure",
+        )
+
+
+def test_calendar_exception_rejects_blank_reason():
+    with pytest.raises(ValueError, match="reason"):
+        CalendarException(
+            UUID(int=502),
+            datetime(2026, 12, 25, 0, tzinfo=timezone.utc),
+            datetime(2026, 12, 26, 0, tzinfo=timezone.utc),
+            "closure",
+            " ",
+        )
+
+
+def test_downtime_event_can_reference_machine_and_work_center():
+    event = DowntimeEvent(
+        site_id=UUID(int=601),
+        start_at=datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+        downtime_type="unplanned",
+        machine_id=UUID(int=602),
+        work_center_id=UUID(int=603),
+        end_at=datetime(2026, 12, 14, 11, tzinfo=timezone.utc),
+        planned=False,
+        reason_code="MECHANICAL_FAILURE",
+    )
+
+    assert isinstance(event.id, UUID)
+    assert event.machine_id == UUID(int=602)
+    assert event.work_center_id == UUID(int=603)
+    assert event.planned is False
+
+
+def test_downtime_event_can_reference_only_a_work_center():
+    event = DowntimeEvent(
+        site_id=UUID(int=601),
+        start_at=datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+        downtime_type="planned_maintenance",
+        work_center_id=UUID(int=603),
+    )
+
+    assert event.machine_id is None
+    assert event.end_at is None
+
+
+def test_downtime_event_rejects_missing_machine_and_work_center():
+    with pytest.raises(ValueError, match="must reference a machine or work center"):
+        DowntimeEvent(
+            UUID(int=601),
+            datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+            "unplanned",
+        )
+
+
+def test_downtime_event_rejects_naive_timestamps():
+    with pytest.raises(ValueError, match="start_at must include timezone"):
+        DowntimeEvent(
+            UUID(int=601),
+            datetime(2026, 12, 14, 10),
+            "unplanned",
+            machine_id=UUID(int=602),
+        )
+
+
+def test_downtime_event_rejects_end_before_start():
+    with pytest.raises(ValueError, match="end_at must be after"):
+        DowntimeEvent(
+            UUID(int=601),
+            datetime(2026, 12, 14, 11, tzinfo=timezone.utc),
+            "unplanned",
+            machine_id=UUID(int=602),
+            end_at=datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+        )
+
+
+def test_downtime_event_preserves_open_downtime():
+    event = DowntimeEvent(
+        UUID(int=601),
+        datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+        "unplanned",
+        machine_id=UUID(int=602),
+        planned=False,
+    )
+
+    assert event.end_at is None
+    assert event.planned is False
+
+
+def test_downtime_event_rejects_blank_reason_code():
+    with pytest.raises(ValueError, match="reason_code"):
+        DowntimeEvent(
+            UUID(int=601),
+            datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+            "unplanned",
+            machine_id=UUID(int=602),
             reason_code=" ",
         )
