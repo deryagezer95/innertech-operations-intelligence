@@ -93,7 +93,10 @@ def test_same_profile_name_and_version_are_allowed_for_different_companies(tmp_p
         store.save(first)
         store.save(second)
 
-    assert True
+        assert store.get_by_id(first.id, company_id=COMPANY_A) == first
+        assert store.get_by_id(second.id, company_id=COMPANY_B) == second
+        assert store.list_for_company(COMPANY_A) == (first,)
+        assert store.list_for_company(COMPANY_B) == (second,)
 
 
 def test_same_name_with_a_new_version_is_allowed(tmp_path):
@@ -204,3 +207,34 @@ def test_corrupt_stored_mapping_is_reported_as_storage_error(tmp_path):
     with MappingProfileStore(database) as store:
         with pytest.raises(MappingProfileStorageError, match="invalid or corrupted"):
             store.get_by_id(profile.id, company_id=COMPANY_A)
+
+
+
+def test_store_remains_usable_after_duplicate_version_conflict(tmp_path):
+    first = make_profile(name="Orders", version=1)
+    duplicate = make_profile(name="Orders", version=1)
+    next_version = make_profile(name="Orders", version=2)
+
+    with MappingProfileStore(tmp_path / "profiles.db") as store:
+        store.save(first)
+        with pytest.raises(MappingProfileConflictError):
+            store.save(duplicate)
+        store.save(next_version)
+
+        assert store.list_for_company(COMPANY_A) == (next_version, first)
+
+
+def test_rejects_database_created_by_newer_schema_version(tmp_path):
+    database = tmp_path / "future.db"
+    connection = sqlite3.connect(database)
+    connection.execute("PRAGMA user_version = 999")
+    connection.commit()
+    connection.close()
+
+    with pytest.raises(MappingProfileStorageError, match="newer than the supported version"):
+        MappingProfileStore(database)
+
+
+def test_rejects_blank_database_path():
+    with pytest.raises(ValueError, match="database_path must not be blank"):
+        MappingProfileStore("   ")
