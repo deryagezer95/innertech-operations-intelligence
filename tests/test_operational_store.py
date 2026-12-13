@@ -542,6 +542,200 @@ def test_context_manager_closes_the_store(tmp_path):
     with pytest.raises(RuntimeError, match="OperationalStore is closed"):
         store.list_customers_for_company(COMPANY_ID)
 
+def test_explicit_master_links_apply_to_orders_and_persist_aliases(tmp_path):
+    initial = make_import(tmp_path)
+    incoming = make_import(
+        tmp_path,
+        customer_code="C-ALT",
+        sku="P-ALT",
+        order_number="SO-702",
+    )
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        save_with_default_plan(store, initial)
+
+        preview = store.preview_master_resolution(incoming)
+        customer_candidate = preview.customers[0].candidates[0]
+        product_candidate = preview.products[0].candidates[0]
+        plan = build_master_resolution_plan(
+            preview,
+            (
+                MasterResolutionChoice(
+                    "customer",
+                    preview.customers[0].incoming_id,
+                    "link_existing",
+                    customer_candidate.existing_id,
+                ),
+                MasterResolutionChoice(
+                    "product",
+                    preview.products[0].incoming_id,
+                    "link_existing",
+                    product_candidate.existing_id,
+                ),
+            ),
+        )
+
+        saved = store.save_import(incoming, resolution_plan=plan)
+
+        assert saved.status == "saved"
+        assert saved.inserted_customers == 0
+        assert saved.inserted_products == 0
+        assert store.list_customers_for_company(COMPANY_ID) == initial.customers
+        assert store.list_products_for_company(COMPANY_ID) == initial.products
+        assert store.list_customer_aliases_for_company(COMPANY_ID) == {
+            initial.customers[0].id: ("C-ALT",)
+        }
+        assert store.list_product_aliases_for_company(COMPANY_ID) == {
+            initial.products[0].id: ("P-ALT",)
+        }
+
+        order_row = store._connection.execute(
+            "SELECT customer_id FROM sales_orders WHERE order_number = 'SO-702'"
+        ).fetchone()
+        line_row = store._connection.execute(
+            """
+            SELECT line.product_id
+            FROM sales_order_lines AS line
+            JOIN sales_orders AS orders ON orders.id = line.sales_order_id
+            WHERE orders.order_number = 'SO-702'
+            """
+        ).fetchone()
+        decisions = store._connection.execute(
+            """
+            SELECT entity_type, resolution_action, resolved_entity_id
+            FROM import_master_resolutions
+            WHERE import_batch_id = ?
+            ORDER BY entity_type
+            """,
+            (str(incoming.import_batch.id),),
+        ).fetchall()
+
+        assert order_row["customer_id"] == str(initial.customers[0].id)
+        assert line_row["product_id"] == str(initial.products[0].id)
+        assert [row["resolution_action"] for row in decisions] == [
+            "link_existing",
+            "link_existing",
+        ]
+
+
+def test_persisted_aliases_are_suggested_on_later_imports(tmp_path):
+    initial = make_import(tmp_path)
+    aliased_import = make_import(
+        tmp_path,
+        customer_code="C-ALT",
+        sku="P-ALT",
+        order_number="SO-702",
+    )
+    later_import = make_import(
+        tmp_path,
+        customer_code="C-ALT",
+        sku="P-ALT",
+        order_number="SO-703",
+    )
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        save_with_default_plan(store, initial)
+
+        preview = store.preview_master_resolution(aliased_import)
+        plan = build_master_resolution_plan(
+            preview,
+            (
+                MasterResolutionChoice(
+                    "customer",
+                    preview.customers[0].incoming_id,
+                    "link_existing",
+                    initial.customers[0].id,
+                ),
+                MasterResolutionChoice(
+                    "product",
+                    preview.products[0].incoming_id,
+                    "link_existing",
+                    initial.products[0].id,
+                ),
+            ),
+        )
+        store.save_import(aliased_import, resolution_plan=plan)
+
+        later_preview = store.preview_master_resolution(later_import)
+
+        assert "external_code_alias_match" in later_preview.customers[0].candidates[0].match_reasons
+        assert "sku_alias_match" in later_preview.products[0].candidates[0].match_reasons
+        assert later_preview.customers[0].candidates[0].existing_id == initial.customers[0].id
+        assert later_preview.products[0].candidates[0].existing_id == initial.products[0].id
+
+        later_plan = build_master_resolution_plan(
+            later_preview,
+            (
+                MasterResolutionChoice(
+                    "customer",
+                    later_preview.customers[0].incoming_id,
+                    "link_existing",
+                    initial.customers[0].id,
+                ),
+                MasterResolutionChoice(
+                    "product",
+                    later_preview.products[0].incoming_id,
+                    "link_existing",
+                    initial.products[0].id,
+                ),
+            ),
+        )
+        saved = store.save_import(later_import, resolution_plan=later_plan)
+
+        assert saved.status == "saved"
+        assert len(store.list_customers_for_company(COMPANY_ID)) == 1
+        assert len(store.list_products_for_company(COMPANY_ID)) == 1
+        assert len(store.list_sales_orders_for_company(COMPANY_ID)) == 3
+
+
+def test_reimport_requires_the_same_resolved_master_targets(tmp_path):
+    original = make_import(tmp_path)
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        first_save = save_with_default_plan(store, original)
+        assert first_save.status == "saved"
+
+        preview = store.preview_master_resolution(original)
+        different_customer = Customer(
+            id=UUID(int=5199),
+            company_id=COMPANY_ID,
+            external_code="C-OTHER",
+            name="Adana Makine",
+        )
+        store._insert_or_verify(
+            "customers",
+            {
+                "id": str(different_customer.id),
+                "company_id": str(different_customer.company_id),
+                "external_code": different_customer.external_code,
+                "external_code_key": store._key(different_customer.external_code),
+                "name": different_customer.name,
+                "active": int(different_customer.active),
+            },
+        )
+        changed_preview = store.preview_master_resolution(original)
+        customer_choice = MasterResolutionChoice(
+            "customer",
+            changed_preview.customers[0].incoming_id,
+            "link_existing",
+            different_customer.id,
+        )
+        product_choice = MasterResolutionChoice(
+            "product",
+            changed_preview.products[0].incoming_id,
+            "link_existing",
+            original.products[0].id,
+        )
+        changed_plan = build_master_resolution_plan(
+            changed_preview,
+            (customer_choice, product_choice),
+        )
+
+        with pytest.raises(OperationalStoreConflictError, match="different master-resolution targets"):
+            store.save_import(original, resolution_plan=changed_plan)
+
 def test_store_builds_read_only_master_resolution_preview_from_persisted_masters(tmp_path):
     existing_import = make_import(tmp_path)
     incoming_import = make_import(
