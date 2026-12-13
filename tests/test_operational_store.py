@@ -170,7 +170,7 @@ def save_with_default_plan(store, imported):
                 )
             )
     plan = build_master_resolution_plan(preview, tuple(choices))
-    return store.save_import(imported, resolution_plan=plan)
+    return save_with_default_plan(store, imported, resolution_plan=plan)
 
 
 def test_saves_company_and_site_and_reads_them_after_reopen(tmp_path):
@@ -273,8 +273,8 @@ def test_identical_import_is_idempotent_even_with_a_later_import_timestamp(tmp_p
     assert first.import_batch.id == second.import_batch.id
     with OperationalStore(tmp_path / "operational.db") as store:
         prepare_store(store)
-        first_save = store.save_import(first)
-        second_save = store.save_import(second)
+        first_save = save_with_default_plan(store, first)
+        second_save = save_with_default_plan(store, second)
 
         assert first_save.status == "saved"
         assert second_save.status == "already_imported"
@@ -303,8 +303,8 @@ def test_same_source_can_be_imported_to_another_site_without_batch_id_collision(
     with OperationalStore(tmp_path / "operational.db") as store:
         prepare_store(store)
         store.save_site(make_site(site_id=second_site_id, code="SECOND"))
-        store.save_import(first)
-        second_save = store.save_import(second)
+        save_with_default_plan(store, first)
+        second_save = save_with_default_plan(store, second)
 
         assert second_save.status == "saved"
         assert len(store.list_sales_orders_for_company(COMPANY_ID)) == 2
@@ -319,8 +319,8 @@ def test_changed_source_with_identical_business_values_adds_provenance_not_dupli
 
     with OperationalStore(tmp_path / "operational.db") as store:
         prepare_store(store)
-        store.save_import(original)
-        saved = store.save_import(changed_file)
+        save_with_default_plan(store, original)
+        saved = save_with_default_plan(store, changed_file)
 
         assert saved.status == "saved"
         assert saved.inserted_customers == 0
@@ -341,10 +341,10 @@ def test_changed_order_quantity_is_rejected_and_transaction_rolls_back(tmp_path)
 
     with OperationalStore(tmp_path / "operational.db") as store:
         prepare_store(store)
-        store.save_import(original)
+        save_with_default_plan(store, original)
 
         with pytest.raises(OperationalStoreConflictError, match="sales_order_lines"):
-            store.save_import(changed)
+            save_with_default_plan(store, changed)
 
         assert len(store.list_customers_for_company(COMPANY_ID)) == 1
         assert len(store.list_products_for_company(COMPANY_ID)) == 1
@@ -393,10 +393,10 @@ def test_failed_import_rolls_back_new_rows_inserted_before_later_conflict(tmp_pa
 
     with OperationalStore(tmp_path / "operational.db") as store:
         prepare_store(store)
-        store.save_import(original)
+        save_with_default_plan(store, original)
 
         with pytest.raises(OperationalStoreConflictError, match="sales_order_lines"):
-            store.save_import(changed)
+            save_with_default_plan(store, changed)
 
         assert [product.sku for product in store.list_products_for_company(COMPANY_ID)] == ["P-01"]
         assert [order.order_number for order in store.list_sales_orders_for_company(COMPANY_ID)] == ["SO-701"]
@@ -410,10 +410,10 @@ def test_conflicting_customer_master_data_is_rejected(tmp_path):
 
     with OperationalStore(tmp_path / "operational.db") as store:
         prepare_store(store)
-        store.save_import(original)
+        save_with_default_plan(store, original)
 
         with pytest.raises(OperationalStoreConflictError, match="customers"):
-            store.save_import(changed)
+            save_with_default_plan(store, changed)
 
         assert store.list_customers_for_company(COMPANY_ID)[0].name == "Adana Makine"
         assert len(store.list_import_batches_for_company(COMPANY_ID)) == 1
@@ -425,10 +425,10 @@ def test_conflicting_product_master_data_is_rejected(tmp_path):
 
     with OperationalStore(tmp_path / "operational.db") as store:
         prepare_store(store)
-        store.save_import(original)
+        save_with_default_plan(store, original)
 
         with pytest.raises(OperationalStoreConflictError, match="products"):
-            store.save_import(changed)
+            save_with_default_plan(store, changed)
 
         assert store.list_products_for_company(COMPANY_ID)[0].name == "Pump"
         assert len(store.list_import_batches_for_company(COMPANY_ID)) == 1
@@ -439,11 +439,11 @@ def test_import_requires_company_and_site_to_be_previously_saved(tmp_path):
 
     with OperationalStore(tmp_path / "operational.db") as store:
         with pytest.raises(OperationalStoreIntegrityError, match="Save the company"):
-            store.save_import(imported)
+            save_with_default_plan(store, imported)
 
         store.save_company(make_company())
         with pytest.raises(OperationalStoreIntegrityError, match="selected site"):
-            store.save_import(imported)
+            save_with_default_plan(store, imported)
 
         assert store.list_import_batches_for_company(COMPANY_ID) == ()
 
@@ -457,7 +457,7 @@ def test_import_rejects_site_owned_by_another_company(tmp_path):
         store.save_site(make_site(OTHER_COMPANY_ID, OTHER_SITE_ID, "OTHER"))
 
         with pytest.raises(OperationalStoreIntegrityError, match="selected site"):
-            store.save_import(imported)
+            save_with_default_plan(store, imported)
 
         assert store.list_import_batches_for_company(COMPANY_ID) == ()
 
@@ -472,8 +472,9 @@ def test_import_rejects_records_from_another_company_before_writing(tmp_path):
 
     with OperationalStore(tmp_path / "operational.db") as store:
         prepare_store(store)
+        empty_plan = MasterResolutionPlan(COMPANY_ID, (), ())
         with pytest.raises(OperationalStoreIntegrityError, match="batch company"):
-            store.save_import(malformed)
+            store.save_import(malformed, resolution_plan=empty_plan)
 
         assert store.list_import_batches_for_company(COMPANY_ID) == ()
         assert store.list_customers_for_company(COMPANY_ID) == ()
@@ -485,8 +486,9 @@ def test_rejected_import_cannot_be_persisted(tmp_path):
     assert rejected.is_valid is False
     with OperationalStore(tmp_path / "operational.db") as store:
         prepare_store(store)
+        empty_plan = MasterResolutionPlan(COMPANY_ID, (), ())
         with pytest.raises(OperationalStoreIntegrityError, match="Only validated"):
-            store.save_import(rejected)
+            store.save_import(rejected, resolution_plan=empty_plan)
 
         assert store.list_import_batches_for_company(COMPANY_ID) == ()
 
@@ -498,7 +500,7 @@ def test_company_queries_do_not_expose_another_company_records(tmp_path):
         prepare_store(store)
         store.save_company(make_company(OTHER_COMPANY_ID))
         store.save_site(make_site(OTHER_COMPANY_ID, OTHER_SITE_ID, "OTHER"))
-        store.save_import(imported)
+        save_with_default_plan(store, imported)
 
         assert len(store.list_customers_for_company(COMPANY_ID)) == 1
         assert store.list_customers_for_company(OTHER_COMPANY_ID) == ()
@@ -552,7 +554,7 @@ def test_store_builds_read_only_master_resolution_preview_from_persisted_masters
 
     with OperationalStore(tmp_path / "operational.db") as store:
         prepare_store(store)
-        store.save_import(existing_import)
+        save_with_default_plan(store, existing_import)
 
         preview = store.preview_master_resolution(incoming_import)
 
