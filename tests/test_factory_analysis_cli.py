@@ -25,6 +25,9 @@ def test_cli_validates_persists_and_prints_factory_analysis(tmp_path, capsys):
     assert "Canonical entities: 143" in output
     assert "Explicitly blocked operations: 1" in output
     assert "Materials with current-stock shortages: 2" in output
+    assert "High-risk customer orders:" in output
+    assert "ORDER DELIVERY RISK" in output
+    assert "[HIGH] ORD-26004" in output
     assert "WORK-CENTER CAPACITY — ESTIMATE" in output
     assert "DATA COVERAGE AND LIMITATIONS" in output
     assert database.exists()
