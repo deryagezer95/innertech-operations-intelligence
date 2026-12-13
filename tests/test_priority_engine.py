@@ -1,51 +1,49 @@
 from datetime import date, timedelta
+
 from order_model import Order
 from priority_engine import calculate_priority
 
 
-def test_completed_order_is_low():
-    order = Order(
+def make_order(delivery_date, status="In Progress"):
+    return Order(
         order_id="TEST-001",
         customer="Test Customer",
         product="Test Product",
         quantity=10,
-        delivery_date=date.today(),
-        status="Completed"
+        delivery_date=delivery_date,
+        status=status,
     )
-    assert calculate_priority(order) == "LOW"
+
+
+def test_completed_order_is_low():
+    order = make_order(date(2026, 12, 13), status="Completed")
+    assert calculate_priority(order, today=date(2026, 12, 13)) == "LOW"
+
+
+def test_completed_status_is_case_and_space_insensitive():
+    order = make_order(date(2026, 12, 1), status=" completed ")
+    assert calculate_priority(order, today=date(2026, 12, 13)) == "LOW"
 
 
 def test_seven_days_late_is_high():
-    order = Order(
-        order_id="TEST-002",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today() - timedelta(days=7),
-        status="In Progress"
-    )
-    assert calculate_priority(order).startswith("HIGH")
+    today = date(2026, 12, 13)
+    order = make_order(today - timedelta(days=7))
+    assert calculate_priority(order, today=today).startswith("HIGH")
 
 
 def test_three_days_late_is_medium():
-    order = Order(
-        order_id="TEST-003",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today() - timedelta(days=3),
-        status="In Progress"
-    )
-    assert calculate_priority(order).startswith("MEDIUM")
+    today = date(2026, 12, 13)
+    order = make_order(today - timedelta(days=3))
+    assert calculate_priority(order, today=today).startswith("MEDIUM")
 
 
 def test_six_days_late_is_medium():
-    order = Order(
-        order_id="TEST-004",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today() - timedelta(days=6),
-        status="In Progress"
-    )
-    assert calculate_priority(order).startswith("MEDIUM")
+    today = date(2026, 12, 13)
+    order = make_order(today - timedelta(days=6))
+    assert calculate_priority(order, today=today).startswith("MEDIUM")
+
+
+def test_due_today_is_low_priority():
+    today = date(2026, 12, 13)
+    order = make_order(today)
+    assert calculate_priority(order, today=today) == "LOW — 0 days until delivery"
