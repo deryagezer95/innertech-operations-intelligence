@@ -254,3 +254,19 @@ python scripts/generate_demo_factory.py
 The generator writes `data/demo_factory.xlsx`. It uses dates relative to the generation date and includes documented test scenarios for an overdue order, CNC downtime, aluminium shortage, steel allocation pressure and planned maintenance. The workbook contains 31 worksheets and is intended for engineering validation and product demonstration only; it does not contain real company or customer data. The generated workbook is ignored by Git so it remains a local demo fixture.
 
 This dataset is not, by itself, evidence that production, capacity or material analysis engines have been implemented. Those engines must be built and verified separately.
+
+## Inspect the synthetic factory workbook
+
+After generating the reference workbook, the read-only structural and relationship validator can be called from Python:
+
+```python
+from factory_workbook_reader import inspect_factory_workbook
+
+preview = inspect_factory_workbook("data/demo_factory.xlsx")
+print(preview.is_valid, preview.record_count, preview.reference_date)
+
+for issue in preview.issues:
+    print(issue.worksheet, issue.row_number, issue.field, issue.message)
+```
+
+The reader checks all 31 required worksheets, required headers, duplicate or missing primary keys, declared foreign-key relationships and the scenario reference date. It retains source worksheet row numbers so issues can be traced back to Excel. This is the strict reference-workbook reader only: it does not yet create every canonical domain object, persist all factory entities or provide the configurable upload/mapping UI.
