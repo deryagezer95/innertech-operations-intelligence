@@ -137,3 +137,7 @@ The architecture and staged development target are documented in [Product Archit
 ## Market positioning and commercial model
 
 The market-positioning hypothesis, founder-led business risks, adoption-friction strategy and proposed pricing structure are documented in [Market Positioning and Commercial Model](docs/market-positioning-and-commercial-model.md). Pricing is not finalized; it must be validated against customer value, onboarding effort and operating costs.
+
+## Canonical manufacturing data model
+
+The v1 target entities, relationships, units, time rules, data lineage, validation rules and incremental implementation slices are documented in [Canonical Manufacturing Data Model](docs/domain-model-v1.md). The model is an architecture specification and is not yet implemented in the application.
