@@ -730,22 +730,28 @@ class OperationalStore:
                     existing_resolutions = {
                         (row["entity_type"], row["incoming_entity_id"]): {
                             "incoming_code": row["incoming_code"],
-                            "resolution_action": row["resolution_action"],
                             "resolved_entity_id": row["resolved_entity_id"],
                         }
                         for row in self._connection.execute(
                             """
                             SELECT entity_type, incoming_entity_id, incoming_code,
-                                   resolution_action, resolved_entity_id
+                                   resolved_entity_id
                             FROM import_master_resolutions
                             WHERE import_batch_id = ?
                             """,
                             (str(batch.id),),
                         ).fetchall()
                     }
-                    if existing_resolutions != expected_resolutions:
+                    expected_resolution_targets = {
+                        key: {
+                            "incoming_code": value["incoming_code"],
+                            "resolved_entity_id": value["resolved_entity_id"],
+                        }
+                        for key, value in expected_resolutions.items()
+                    }
+                    if existing_resolutions != expected_resolution_targets:
                         raise OperationalStoreConflictError(
-                            "The duplicate import was previously saved with different master-resolution choices."
+                            "The duplicate import was previously saved with different master-resolution targets."
                         )
                     return ImportSaveResult(
                         import_batch_id=batch.id,
