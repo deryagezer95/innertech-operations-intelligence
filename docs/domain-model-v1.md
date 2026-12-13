@@ -1,6 +1,6 @@
 # InnerTech Canonical Manufacturing Data Model — v1
 
-**Status:** Architecture specification. This document defines the target normalized domain model; it does not claim that these entities are implemented in the current codebase.
+**Status:** Architecture specification with an in-progress implementation. Python dataclass models now exist for the organization, demand, production, capacity, materials/procurement and source-lineage entities described below. They are in-memory records: database persistence, repository-level relationship validation, workbook parsing and import orchestration are not yet implemented.
 
 ## 1. Design objectives
 
@@ -120,9 +120,9 @@ A confirmed bottleneck requires evidence beyond high utilization alone. Relevant
 | MaterialRequirement | id, production_order_id, work_order_operation_id, material_id, required_qty, allocated_qty, uom, required_at | Material demand for production |
 | Supplier | id, company_id, supplier_code, name, active | Supplier account |
 | PurchaseOrder | id, company_id, site_id, supplier_id, po_number, order_date, status, currency | Procurement order header |
-| PurchaseOrderLine | id, purchase_order_id, line_number, material_id, ordered_qty, received_qty, uom, promised_date, actual_receipt_date | Supplier commitment and receipt |
+| PurchaseOrderLine | id, purchase_order_id, line_number, material_id, ordered_qty, uom, promised_date | Supplier commitment for a material line |\n| GoodsReceipt | id, purchase_order_id, received_at, supplier_document_number | A recorded supplier delivery event; supports multiple/partial receipts per purchase order |\n| GoodsReceiptLine | id, goods_receipt_id, purchase_order_line_id, inventory_location_id, received_qty, uom | Quantity received against a purchase-order line and put into a location |
 
-InventoryBalance is a time-stamped snapshot, not a complete inventory ledger. If a source provides movements or lots, those can be added later as separate entities.
+InventoryBalance is a time-stamped snapshot, not a complete inventory ledger. If a source provides movements or lots, those can be added later as separate entities. Actual received quantities should be derived by summing GoodsReceiptLine events linked to a PurchaseOrderLine; do not maintain a second manually updated receipt total on the purchase-order line.
 
 Material shortage analysis must account for units, reservations, required dates and the relevant production demand. Do not compare quantities with incompatible units.
 
@@ -144,7 +144,7 @@ The primary trace from a customer commitment to a possible production constraint
                                     └── Material
                                           ├── InventoryBalance
                                           └── PurchaseOrderLine
-                                                └── Supplier
+                                                └── Supplier\n                                                └── GoodsReceipt\n                                                      └── GoodsReceiptLine
 
 The product and its active BOM and Routing versions define what materials and operations are expected. Work calendars and shifts define when capacity is available.
 
@@ -160,8 +160,8 @@ The product and its active BOM and Routing versions define what materials and op
 8. Inventory balances, material requirements and purchase quantities must use compatible units or an explicit conversion.
 9. Unknown source statuses, ambiguous dates and unmapped units must be surfaced as data-quality issues.
 10. Missing optional production or capacity data disables only the analyses that depend on it; it must not invalidate otherwise usable order data.
-11. Re-importing the same source file must not silently duplicate canonical records. Matching and update rules must be based on company, source system, source key and mapping/version rules.
-12. Derived insights must be reproducible from source record references, report date/time and rule version.
+11. Re-importing the same source file must not silently duplicate canonical records. Matching and update rules must be based on company, source system, source key and mapping/version rules.\n12. A purchase-order line may have multiple partial receipt events. Cumulative received quantity is derived from its GoodsReceiptLine records.\n13. UUID references in the current dataclasses do not by themselves prove that referenced records exist or belong to the same company/site. Enforce those cross-record and tenant-boundary rules in the repository/service layer before production use.
+14. Derived insights must be reproducible from source record references, report date/time and rule version.
 
 ## 6. Analysis dependencies
 
@@ -212,10 +212,24 @@ Do not build every entity at once. Implement the model in verified slices while 
 
 The existing src/order_model.py and CSV loader are part of the first working prototype. Do not replace or rename them as part of the first domain-model commit.
 
-Introduce the new canonical model alongside the existing code. Add adapters and migrate one analysis slice at a time. Keep the existing 72-test suite green throughout the transition; add domain-model tests before connecting the new model to the reporting engine.
+Introduce the new canonical model alongside the existing code. Add adapters and migrate one analysis slice at a time. Keep the original order-to-delivery tests green throughout the transition; add domain-model tests before connecting the new model to the reporting engine. The current branch has 178 passing tests as of this implementation checkpoint.
 
 ## 9. Current implementation status
 
-At the time this specification was written, the repository implements a single-order CSV loader, rule-based delivery risk and priority logic, a CLI report and 72 automated tests. It does not yet implement the canonical entities in this document, workbook mapping, database persistence, production flow analysis, capacity analysis, machine downtime analysis or material/supplier intelligence.
+The repository retains the original single-order CSV loader, rule-based delivery-risk and priority logic, and CLI report. Alongside that prototype, the current branch now contains Python dataclass models for:
 
-This document is the v1 design contract for building those capabilities; it is not evidence that they are already available.
+- Company, Site, Customer and Product.
+- SalesOrder, SalesOrderLine, ProductionOrder and ProductionOrderDemand.
+- WorkCenter, Machine, Routing and RoutingOperation.
+- WorkOrderOperation and OperationEvent.
+- WorkCalendar, Shift, CalendarException and DowntimeEvent.
+- Material, BillOfMaterial, BillOfMaterialLine and MaterialRequirement.
+- InventoryLocation, InventoryBalance, Supplier, PurchaseOrder and PurchaseOrderLine.
+- GoodsReceipt and GoodsReceiptLine for partial supplier deliveries.
+- SourceSystem, MappingProfile, ImportBatch and SourceRecord for source lineage.
+
+The user-run test suite currently reports 178 passing tests. These tests validate model construction and field-level rules; they do not establish that the records are persisted, cross-record relationships are enforced, or analyses are operational.
+
+Still not implemented: database persistence, multi-sheet Excel/CSV parsing, mapping UI/workflow, import deduplication and reconciliation, synthetic end-to-end factory dataset, production-flow/capacity/material intelligence engines, manager-facing application and production-grade access/security controls.
+
+This document is the v1 design contract and an implementation status snapshot. Model availability must not be confused with a complete operational capability.
