@@ -664,28 +664,41 @@ def analyze_material_availability(
     return tuple(findings), tuple(warnings)
 
 
-def analyze_factory(data: FactoryAnalysisInput) -> FactoryAnalysisReport:
+def analyze_factory(
+    data: FactoryAnalysisInput,
+    *,
+    planning_start: date | None = None,
+    horizon_days: int = 7,
+) -> FactoryAnalysisReport:
     """Run the initial production-flow and material-availability analysis."""
     _validate_company_scope(data)
+    from factory_capacity_engine import analyze_capacity
+
     production = analyze_production_flow(data)
-    materials, warnings = analyze_material_availability(data)
+    materials, material_warnings = analyze_material_availability(data)
+    capacity, capacity_warnings = analyze_capacity(
+        data, planning_start=planning_start, horizon_days=horizon_days
+    )
     return FactoryAnalysisReport(
         company_id=data.company_id,
         reference_date=data.reference_date,
         production_findings=production,
         material_findings=materials,
-        coverage_warnings=warnings,
+        capacity_findings=capacity,
+        coverage_warnings=(*material_warnings, *capacity_warnings),
     )
 
 
 __all__ = [
     "AnalysisCoverageWarning",
+    "CapacityDayFinding",
     "FactoryAnalysisError",
     "FactoryAnalysisInput",
     "FactoryAnalysisReport",
     "MaterialAvailabilityFinding",
     "MaterialInboundEvidence",
     "ProductionFlowFinding",
+    "analyze_capacity",
     "analyze_factory",
     "analyze_material_availability",
     "analyze_production_flow",
