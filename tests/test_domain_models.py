@@ -17,6 +17,8 @@ from domain_models import (
     WorkCenter,
     Routing,
     RoutingOperation,
+    WorkOrderOperation,
+    OperationEvent,
 )
 
 
@@ -367,4 +369,188 @@ def test_routing_operation_requires_output_unit():
             Decimal("0"),
             Decimal("5"),
             " ",
+        )
+
+
+def test_work_order_operation_tracks_planned_and_actual_execution():
+    operation = WorkOrderOperation(
+        production_order_id=UUID(int=301),
+        routing_operation_id=UUID(int=302),
+        sequence=10,
+        work_center_id=UUID(int=303),
+        planned_qty=Decimal("250"),
+        completed_qty=Decimal("125.5"),
+        status="in_progress",
+        machine_id=UUID(int=304),
+        planned_start=datetime(2026, 12, 14, 8, tzinfo=timezone.utc),
+        planned_finish=datetime(2026, 12, 14, 16, tzinfo=timezone.utc),
+        actual_start=datetime(2026, 12, 14, 8, 30, tzinfo=timezone.utc),
+    )
+
+    assert isinstance(operation.id, UUID)
+    assert operation.sequence == 10
+    assert operation.completed_qty == Decimal("125.5")
+    assert operation.machine_id == UUID(int=304)
+    assert operation.actual_finish is None
+
+
+def test_work_order_operation_allows_unassigned_machine():
+    operation = WorkOrderOperation(
+        UUID(int=301),
+        UUID(int=302),
+        10,
+        UUID(int=303),
+        Decimal("100"),
+        Decimal("0"),
+        "planned",
+    )
+
+    assert operation.machine_id is None
+
+
+def test_work_order_operation_rejects_zero_sequence():
+    with pytest.raises(ValueError, match="sequence must be greater than zero"):
+        WorkOrderOperation(
+            UUID(int=301),
+            UUID(int=302),
+            0,
+            UUID(int=303),
+            Decimal("10"),
+            Decimal("0"),
+            "planned",
+        )
+
+
+def test_work_order_operation_rejects_zero_planned_quantity():
+    with pytest.raises(ValueError, match="greater than zero"):
+        WorkOrderOperation(
+            UUID(int=301),
+            UUID(int=302),
+            10,
+            UUID(int=303),
+            Decimal("0"),
+            Decimal("0"),
+            "planned",
+        )
+
+
+def test_work_order_operation_rejects_completed_quantity_above_plan():
+    with pytest.raises(ValueError, match="cannot exceed"):
+        WorkOrderOperation(
+            UUID(int=301),
+            UUID(int=302),
+            10,
+            UUID(int=303),
+            Decimal("10"),
+            Decimal("11"),
+            "complete",
+        )
+
+
+def test_work_order_operation_rejects_planned_finish_before_start():
+    with pytest.raises(ValueError, match="planned_finish cannot be before"):
+        WorkOrderOperation(
+            UUID(int=301),
+            UUID(int=302),
+            10,
+            UUID(int=303),
+            Decimal("10"),
+            Decimal("0"),
+            "planned",
+            planned_start=datetime(2026, 12, 14, 16, tzinfo=timezone.utc),
+            planned_finish=datetime(2026, 12, 14, 8, tzinfo=timezone.utc),
+        )
+
+
+def test_work_order_operation_rejects_actual_finish_before_start():
+    with pytest.raises(ValueError, match="actual_finish cannot be before"):
+        WorkOrderOperation(
+            UUID(int=301),
+            UUID(int=302),
+            10,
+            UUID(int=303),
+            Decimal("10"),
+            Decimal("10"),
+            "complete",
+            actual_start=datetime(2026, 12, 14, 16, tzinfo=timezone.utc),
+            actual_finish=datetime(2026, 12, 14, 8, tzinfo=timezone.utc),
+        )
+
+
+def test_work_order_operation_requires_timezone_aware_timestamps():
+    with pytest.raises(ValueError, match="planned_start must include timezone"):
+        WorkOrderOperation(
+            UUID(int=301),
+            UUID(int=302),
+            10,
+            UUID(int=303),
+            Decimal("10"),
+            Decimal("0"),
+            "planned",
+            planned_start=datetime(2026, 12, 14, 8),
+        )
+
+
+def test_operation_event_records_quantity_and_reason():
+    event = OperationEvent(
+        work_order_operation_id=UUID(int=401),
+        event_type="quantity_reported",
+        occurred_at=datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+        quantity=Decimal("25.5"),
+        reason_code="SHIFT_REPORT",
+        notes="Morning shift output",
+    )
+
+    assert isinstance(event.id, UUID)
+    assert event.quantity == Decimal("25.5")
+    assert event.reason_code == "SHIFT_REPORT"
+
+
+def test_operation_event_allows_event_without_quantity():
+    event = OperationEvent(
+        UUID(int=401),
+        "paused",
+        datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+        reason_code="MATERIAL_WAIT",
+    )
+
+    assert event.quantity is None
+    assert event.reason_code == "MATERIAL_WAIT"
+
+
+def test_operation_event_rejects_blank_event_type():
+    with pytest.raises(ValueError, match="event_type"):
+        OperationEvent(
+            UUID(int=401),
+            " ",
+            datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+        )
+
+
+def test_operation_event_requires_timezone_aware_timestamp():
+    with pytest.raises(ValueError, match="occurred_at must include timezone"):
+        OperationEvent(
+            UUID(int=401),
+            "started",
+            datetime(2026, 12, 14, 10),
+        )
+
+
+def test_operation_event_rejects_negative_quantity():
+    with pytest.raises(ValueError, match="quantity cannot be negative"):
+        OperationEvent(
+            UUID(int=401),
+            "quantity_reported",
+            datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+            quantity=Decimal("-1"),
+        )
+
+
+def test_operation_event_rejects_blank_reason_code():
+    with pytest.raises(ValueError, match="reason_code"):
+        OperationEvent(
+            UUID(int=401),
+            "paused",
+            datetime(2026, 12, 14, 10, tzinfo=timezone.utc),
+            reason_code=" ",
         )
