@@ -88,8 +88,9 @@ def make_profile(company_id=COMPANY_ID, profile_id=None, source_system_id=None):
     )
 
 
-def write_source(tmp_path, *, quantity="10.5", customer_name="Adana Makine",
-                 sku="P-01", product_name="Pump", order_number="SO-701", unused=None):
+def write_source(tmp_path, *, quantity="10.5", customer_code="C-01",
+                 customer_name="Adana Makine", sku="P-01", product_name="Pump",
+                 order_number="SO-701", unused=None):
     path = tmp_path / f"orders-{len(list(tmp_path.iterdir()))}.csv"
     headers = list(HEADERS)
     row = [
@@ -98,7 +99,7 @@ def write_source(tmp_path, *, quantity="10.5", customer_name="Adana Makine",
         "2026-12-20",
         "Open",
         "TRY",
-        "C-01",
+        customer_code,
         customer_name,
         sku,
         product_name,
