@@ -302,6 +302,24 @@ class OperationalStore:
         except sqlite3.Error as exc:
             raise OperationalStoreError(f"Unable to save site: {exc}") from exc
 
+    def preview_master_resolution(
+        self,
+        result: SalesOrderImportResult,
+    ):
+        """Build a non-mutating review against this company's stored masters."""
+        self._ensure_open()
+        if not isinstance(result, SalesOrderImportResult):
+            raise TypeError("result must be a SalesOrderImportResult instance.")
+
+        from master_resolution import build_master_resolution_preview
+
+        company_id = result.import_batch.company_id
+        return build_master_resolution_preview(
+            result,
+            existing_customers=self.list_customers_for_company(company_id),
+            existing_products=self.list_products_for_company(company_id),
+        )
+
     def save_import(self, result: SalesOrderImportResult) -> ImportSaveResult:
         """Atomically persist a validated import and its row-level provenance."""
         self._ensure_open()
