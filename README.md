@@ -242,3 +242,15 @@ The market-positioning hypothesis, founder-led business risks, adoption-friction
 ## Canonical manufacturing data model
 
 The v1 entities, relationships, units, time rules, data lineage, validation rules and incremental implementation slices are documented in [Canonical Manufacturing Data Model](docs/domain-model-v1.md). Python dataclass models are implemented alongside the original prototype. The first sales-order import path and local SQLite persistence are implemented; the remaining production, capacity, material and procurement entities still need persistence, analysis services and end-to-end workflows.
+
+## Synthetic reference factory dataset
+
+Generate a multi-sheet Excel workbook with linked synthetic company, customer, product, order, production, routing, work-center, machine, material, BOM, inventory, supplier and purchase-order records:
+
+```powershell
+python scripts/generate_demo_factory.py
+```
+
+The generator writes `data/demo_factory.xlsx`. It uses dates relative to the generation date and includes documented test scenarios for an overdue order, CNC downtime, aluminium shortage, steel allocation pressure and planned maintenance. The workbook contains 31 worksheets and is intended for engineering validation and product demonstration only; it does not contain real company or customer data. The generated workbook is ignored by Git so it remains a local demo fixture.
+
+This dataset is not, by itself, evidence that production, capacity or material analysis engines have been implemented. Those engines must be built and verified separately.
