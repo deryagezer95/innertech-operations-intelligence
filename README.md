@@ -143,11 +143,15 @@ Example:
 
 ```python
 from operational_store import OperationalStore
+from master_resolution import build_master_resolution_plan
 
 with OperationalStore("data/innertech.db") as store:
     store.save_company(company)
     store.save_site(site)
-    saved = store.save_import(import_result)
+
+    preview = store.preview_master_resolution(import_result)
+    plan = build_master_resolution_plan(preview, confirmed_choices)
+    saved = store.save_import(import_result, resolution_plan=plan)
     print(saved.status)
 ```
 
