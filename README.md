@@ -102,11 +102,26 @@ The `field_mapper.py` module suggests canonical fields for known English and Tur
 
 The `source_mapping_preview.py` module connects these two steps. A caller can inspect a file and receive mapping suggestions for each worksheet in one operation. The `mapping_profile_builder.py` module then turns explicit, validated user choices into an in-memory `MappingProfile`. Suggestions are never auto-accepted. There is not yet a user interface, persistent profile storage or a canonical-record import workflow.
 
-## Confirmed mapping profile builder (development module)
+## Confirmed mapping profiles and local persistence (development modules)
 
-The `mapping_profile_builder.py` module converts explicit source-column/canonical-field choices into the existing `MappingProfile` data model. It validates that selected source columns exist on the chosen worksheet, that source headers are not ambiguous, and that canonical targets are not duplicated.
+The `mapping_profile_builder.py` module converts explicit source-column/canonical-field choices into the `MappingProfile` data model. It validates that selected source columns exist on the chosen worksheet, that source headers are not ambiguous, and that canonical targets are not duplicated. Suggested mappings are never auto-accepted.
 
-Suggested mappings are never saved automatically. A caller must pass the confirmed choices explicitly. This creates an in-memory `MappingProfile`; persistence, profile version management and a user-facing confirmation screen are not yet implemented.
+The `mapping_profile_store.py` module persists confirmed profiles in a local SQLite database. It supports save, company-scoped lookup, company-scoped listing, profile versioning and duplicate-version protection. A profile can be closed and loaded again after reopening the store.
+
+Example:
+
+```python
+from mapping_profile_store import MappingProfileStore
+
+with MappingProfileStore("data/innertech.db") as store:
+    store.save(confirmed_profile)
+    saved_profile = store.get_by_id(
+        confirmed_profile.id,
+        company_id=confirmed_profile.company_id,
+    )
+```
+
+Local SQLite database files are ignored by Git. Keep customer data out of the repository and use the company-scoped methods when reading profiles. This is a local development persistence layer, not yet a multi-user database service. The user-facing mapping screen and the actual import of canonical business records are still pending.
 
 ## Generate demonstration data
 
