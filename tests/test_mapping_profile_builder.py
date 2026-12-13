@@ -9,13 +9,17 @@ from source_mapping_preview import SheetMappingPreview
 
 
 def make_sheet(columns, *, header_row=1):
+    preview_header_row = header_row if header_row is not None else 1
     return SheetMappingPreview(
         name="Orders",
         header_row=header_row,
         columns=tuple(columns),
         preview_rows=(
-            PreviewRow(row_number=header_row, values=tuple(columns)),
-            PreviewRow(row_number=header_row + 1, values=tuple("sample" for _ in columns)),
+            PreviewRow(row_number=preview_header_row, values=tuple(columns)),
+            PreviewRow(
+                row_number=preview_header_row + 1,
+                values=tuple("sample" for _ in columns),
+            ),
         ),
         suggestions=(),
         hidden=False,
