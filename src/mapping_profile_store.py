@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
-from typing import Sequence
 from uuid import UUID
 
 from domain_models import MappingProfile
@@ -34,11 +33,16 @@ class MappingProfileStore:
         *,
         timeout_seconds: float = 5.0,
     ) -> None:
-        self.database_path = str(database_path)
-        if self.database_path != ":memory:":
-            Path(self.database_path).expanduser().resolve().parent.mkdir(
-                parents=True, exist_ok=True
-            )
+        raw_database_path = str(database_path).strip()
+        if not raw_database_path:
+            raise ValueError("database_path must not be blank.")
+
+        if raw_database_path == ":memory:":
+            self.database_path = raw_database_path
+        else:
+            resolved_path = Path(raw_database_path).expanduser().resolve()
+            resolved_path.parent.mkdir(parents=True, exist_ok=True)
+            self.database_path = str(resolved_path)
 
         self._connection = sqlite3.connect(
             self.database_path,
@@ -118,7 +122,7 @@ class MappingProfileStore:
                     (
                         str(profile.id),
                         str(profile.company_id),
-                        profile.name.strip(),
+                        profile.name,
                         profile.version,
                         (
                             str(profile.source_system_id)
