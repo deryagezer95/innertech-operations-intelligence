@@ -200,6 +200,34 @@ def test_saves_company_and_site_and_reads_them_after_reopen(tmp_path):
     assert site_row["code"] == "MAIN"
 
 
+def test_existing_version_one_database_is_migrated_to_alias_schema(tmp_path):
+    database = tmp_path / "legacy-operational.db"
+    with OperationalStore(database) as store:
+        store.save_company(make_company())
+        store._connection.execute("DROP TABLE import_master_resolutions")
+        store._connection.execute("DROP TABLE product_sku_aliases")
+        store._connection.execute("DROP TABLE customer_external_code_aliases")
+        store._connection.execute(
+            "UPDATE operational_schema_info SET version = 1 WHERE id = 1"
+        )
+
+    with OperationalStore(database) as migrated:
+        version = migrated._connection.execute(
+            "SELECT version FROM operational_schema_info WHERE id = 1"
+        ).fetchone()["version"]
+        tables = {
+            row["name"]
+            for row in migrated._connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+
+    assert version == 2
+    assert "customer_external_code_aliases" in tables
+    assert "product_sku_aliases" in tables
+    assert "import_master_resolutions" in tables
+
+
 def test_site_cannot_be_saved_before_its_company(tmp_path):
     with OperationalStore(tmp_path / "operational.db") as store:
         with pytest.raises(OperationalStoreIntegrityError, match="company must be saved"):
