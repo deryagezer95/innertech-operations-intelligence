@@ -1,8 +1,8 @@
 from datetime import date, timedelta
 
 from operations_metrics import (
+    calculate_confirmed_on_track_orders,
     calculate_high_priority_orders,
-    calculate_no_risk,
     calculate_total_orders,
     calculate_upcoming_deliveries,
 )
@@ -24,7 +24,7 @@ def make_order(order_id, delivery_date, status="In Progress", estimated_date=Non
     )
 
 
-def test_no_risk_counts_only_confirmed_on_track_active_orders():
+def test_confirmed_on_track_counts_only_active_on_track_orders():
     completed = make_order("TEST-001", TODAY, status="Completed")
     overdue = make_order("TEST-002", TODAY - timedelta(days=2))
     forecast_risk = make_order(
@@ -41,7 +41,7 @@ def test_no_risk_counts_only_confirmed_on_track_active_orders():
 
     orders = [completed, overdue, forecast_risk, on_track, missing_estimate]
 
-    assert calculate_no_risk(orders, today=TODAY) == 1
+    assert calculate_confirmed_on_track_orders(orders, today=TODAY) == 1
 
 
 def test_total_orders_counts_all_orders():
