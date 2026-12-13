@@ -100,7 +100,7 @@ The `source_inspector.py` module previews CSV, TSV and multi-sheet XLSX files. I
 
 The `field_mapper.py` module suggests canonical fields for known English and Turkish column labels using an explicit alias catalogue. It deliberately avoids fuzzy matching: unknown labels remain unmatched, ambiguous aliases are flagged, duplicate source columns are held back, and multiple columns targeting one canonical field are marked as a collision.
 
-The `source_mapping_preview.py` module connects these two steps. A caller can inspect a file and receive mapping suggestions for each worksheet in one operation. The `mapping_profile_builder.py` module then turns explicit, validated user choices into an in-memory `MappingProfile`. Suggestions are never auto-accepted. There is not yet a user interface, persistent profile storage or a canonical-record import workflow.
+The `source_mapping_preview.py` module connects these two steps. A caller can inspect a file and receive mapping suggestions for each worksheet in one operation. The `mapping_profile_builder.py` module turns explicit, validated user choices into a `MappingProfile`, and the `mapping_profile_store.py` module persists confirmed profiles in local SQLite with company-scoped retrieval. Suggestions are never auto-accepted. There is not yet a user-facing mapping screen or a multi-user persistence service.
 
 ## Source rows and canonical sales-order import (development modules)
 
