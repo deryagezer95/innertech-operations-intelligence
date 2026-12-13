@@ -1,0 +1,173 @@
+"""Canonical manufacturing domain records.
+
+These models are introduced alongside the legacy Order model. They define
+validated in-memory domain records; persistence and cross-record relationship
+validation are handled by later layers.
+"""
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import Decimal
+import re
+from uuid import UUID, uuid4
+
+
+_CURRENCY_PATTERN = re.compile(r"^[A-Z]{3}$")
+
+
+def _require_text(value: str, field_name: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field_name} must be a non-empty string.")
+
+
+def _require_non_negative(value: Decimal, field_name: str) -> None:
+    if not isinstance(value, Decimal):
+        raise TypeError(f"{field_name} must be a Decimal.")
+    if value < 0:
+        raise ValueError(f"{field_name} cannot be negative.")
+
+
+def _require_positive(value: Decimal, field_name: str) -> None:
+    if not isinstance(value, Decimal):
+        raise TypeError(f"{field_name} must be a Decimal.")
+    if value <= 0:
+        raise ValueError(f"{field_name} must be greater than zero.")
+
+
+@dataclass(frozen=True)
+class Company:
+    name: str
+    base_currency: str
+    default_timezone: str
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.name, "name")
+        _require_text(self.default_timezone, "default_timezone")
+        if not _CURRENCY_PATTERN.fullmatch(self.base_currency):
+            raise ValueError("base_currency must be a 3-letter uppercase currency code.")
+
+
+@dataclass(frozen=True)
+class Site:
+    company_id: UUID
+    code: str
+    name: str
+    timezone: str
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.code, "code")
+        _require_text(self.name, "name")
+        _require_text(self.timezone, "timezone")
+
+
+@dataclass(frozen=True)
+class Customer:
+    company_id: UUID
+    external_code: str
+    name: str
+    active: bool = True
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.external_code, "external_code")
+        _require_text(self.name, "name")
+
+
+@dataclass(frozen=True)
+class Product:
+    company_id: UUID
+    sku: str
+    name: str
+    product_type: str
+    base_uom: str
+    active: bool = True
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.sku, "sku")
+        _require_text(self.name, "name")
+        _require_text(self.product_type, "product_type")
+        _require_text(self.base_uom, "base_uom")
+
+
+@dataclass(frozen=True)
+class SalesOrder:
+    company_id: UUID
+    site_id: UUID
+    customer_id: UUID
+    order_number: str
+    order_date: date
+    requested_delivery_date: date
+    status: str
+    currency: str
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.order_number, "order_number")
+        _require_text(self.status, "status")
+        if not _CURRENCY_PATTERN.fullmatch(self.currency):
+            raise ValueError("currency must be a 3-letter uppercase currency code.")
+        if self.requested_delivery_date < self.order_date:
+            raise ValueError("requested_delivery_date cannot be before order_date.")
+
+
+@dataclass(frozen=True)
+class SalesOrderLine:
+    sales_order_id: UUID
+    line_number: int
+    product_id: UUID
+    ordered_qty: Decimal
+    uom: str
+    unit_price: Decimal | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        if self.line_number <= 0:
+            raise ValueError("line_number must be greater than zero.")
+        _require_positive(self.ordered_qty, "ordered_qty")
+        _require_text(self.uom, "uom")
+        if self.unit_price is not None:
+            _require_non_negative(self.unit_price, "unit_price")
+
+
+@dataclass(frozen=True)
+class ProductionOrder:
+    company_id: UUID
+    site_id: UUID
+    production_number: str
+    product_id: UUID
+    planned_qty: Decimal
+    completed_qty: Decimal
+    status: str
+    planned_start: datetime | None = None
+    planned_finish: datetime | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.production_number, "production_number")
+        _require_text(self.status, "status")
+        _require_positive(self.planned_qty, "planned_qty")
+        _require_non_negative(self.completed_qty, "completed_qty")
+        if self.completed_qty > self.planned_qty:
+            raise ValueError("completed_qty cannot exceed planned_qty.")
+        if (
+            self.planned_start is not None
+            and self.planned_finish is not None
+            and self.planned_finish < self.planned_start
+        ):
+            raise ValueError("planned_finish cannot be before planned_start.")
+
+
+@dataclass(frozen=True)
+class ProductionOrderDemand:
+    production_order_id: UUID
+    sales_order_line_id: UUID
+    allocated_qty: Decimal
+    uom: str
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_positive(self.allocated_qty, "allocated_qty")
+        _require_text(self.uom, "uom")
