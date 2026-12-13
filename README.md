@@ -112,7 +112,7 @@ The first import slice requires explicit mappings for order number/date/delivery
 
 Imports are all-or-nothing at the canonical-record result level: any validation issue marks the batch as rejected and returns no business records, while source-row provenance and issues remain available for review. IDs for customers, products, orders, lines, batches and source rows are deterministic for the same company/site/file/profile inputs, providing a basis for later duplicate-import handling.
 
-This module returns an **in-memory validated import result**. It does not yet save business records or import batches to SQLite, resolve existing customer/product masters, or reconcile previously imported records. The SQLite store is currently for mapping profiles only.
+The importer returns an **in-memory validated import result**. The separate `operational_store.py` module now persists the first canonical order slice after validation: Company, Site, Customer, Product, SalesOrder, SalesOrderLine, ImportBatch and SourceRecord. Existing company and site records must be registered before an import is saved.
 
 ## Confirmed mapping profiles and local persistence (development modules)
 
@@ -134,6 +134,26 @@ with MappingProfileStore("data/innertech.db") as store:
 ```
 
 Local SQLite database files are ignored by Git. Keep customer data out of the repository and use the company-scoped methods when reading profiles. This is a local development persistence layer, not yet a multi-user database service. The user-facing mapping screen and the actual import of canonical business records are still pending.
+
+## SQLite operational persistence (development module)
+
+The `operational_store.py` module stores the first canonical sales-order import slice in local SQLite. Save a Company and its Site first, then pass a validated result from `import_sales_orders` to `OperationalStore.save_import()`.
+
+Example:
+
+```python
+from operational_store import OperationalStore
+
+with OperationalStore("data/innertech.db") as store:
+    store.save_company(company)
+    store.save_site(site)
+    saved = store.save_import(import_result)
+    print(saved.status)
+```
+
+The import transaction writes customer and product masters, sales-order headers and lines, the import batch, and source-row provenance together. Company/site ownership and record relationships are checked before commit. Exact repeat imports return `already_imported`; unchanged canonical records arriving in a different source file are reused while the new import provenance is retained. If an existing customer, product, order or line has changed values, the import is rejected and the transaction is rolled back rather than silently overwriting stored data.
+
+The mapping-profile and operational stores can use the same SQLite file. This remains a local development persistence layer, not a multi-user or production database service. Interactive master-data matching, explicit change review and update workflows are still pending.
 
 ## Generate demonstration data
 
@@ -165,7 +185,8 @@ This is a **technical prototype**, not a production-ready SaaS product. The curr
 - Uses a local CSV file as its data source.
 - Runs as a command-line application.
 - Does not yet connect to email, ERP, CRM or external business systems.
-- Does not yet include AI-based document extraction, a database, a web interface or automated notifications.
+- Uses local SQLite for confirmed mapping profiles and the first canonical sales-order persistence slice; this is not yet a multi-user or production database service.
+- Does not yet include AI-based document extraction, a web interface or automated notifications.
 - Provides rule-based operational analysis; it does not make decisions or take actions on behalf of a business.
 
 These are potential future development areas and are not part of the current implemented feature set.
@@ -199,4 +220,4 @@ The market-positioning hypothesis, founder-led business risks, adoption-friction
 
 ## Canonical manufacturing data model
 
-The v1 entities, relationships, units, time rules, data lineage, validation rules and incremental implementation slices are documented in [Canonical Manufacturing Data Model](docs/domain-model-v1.md). Python dataclass models are implemented alongside the original prototype; database persistence, cross-record validation and end-to-end import workflows are still pending.
+The v1 entities, relationships, units, time rules, data lineage, validation rules and incremental implementation slices are documented in [Canonical Manufacturing Data Model](docs/domain-model-v1.md). Python dataclass models are implemented alongside the original prototype. The first sales-order import path and local SQLite persistence are implemented; the remaining production, capacity, material and procurement entities still need persistence, analysis services and end-to-end workflows.
