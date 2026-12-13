@@ -137,7 +137,7 @@ Local SQLite database files are ignored by Git. Keep customer data out of the re
 
 ## SQLite operational persistence (development module)
 
-The `operational_store.py` module stores the first canonical sales-order import slice in local SQLite. Save a Company and its Site first, then pass a validated result from `import_sales_orders` to `OperationalStore.save_import()`.
+The `operational_store.py` module stores the first canonical sales-order import slice in local SQLite. Save a Company and its Site first, build a read-only master preview, collect an explicit choice for every imported customer and product, build a `MasterResolutionPlan`, and pass both the validated import result and plan to `OperationalStore.save_import()`.
 
 Example:
 
