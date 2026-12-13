@@ -173,6 +173,7 @@ class FactoryAnalysisReport:
 
     @property
     def overloaded_capacity_day_count(self) -> int:
+        """Count report days where estimated load exceeds available capacity."""
         return sum(item.status == "overloaded" for item in self.capacity_findings)
 
 
@@ -673,7 +674,7 @@ def analyze_factory(
     planning_start: date | None = None,
     horizon_days: int = 7,
 ) -> FactoryAnalysisReport:
-    """Run the initial production-flow and material-availability analysis."""
+    """Run production-flow, material-availability and initial capacity analysis."""
     _validate_company_scope(data)
     from factory_capacity_engine import analyze_capacity
 
