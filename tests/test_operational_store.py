@@ -503,3 +503,31 @@ def test_context_manager_closes_the_store(tmp_path):
 
     with pytest.raises(RuntimeError, match="OperationalStore is closed"):
         store.list_customers_for_company(COMPANY_ID)
+
+def test_store_builds_read_only_master_resolution_preview_from_persisted_masters(tmp_path):
+    existing_import = make_import(tmp_path)
+    incoming_import = make_import(
+        tmp_path,
+        customer_code="C-ALIAS",
+        sku="P-ALIAS",
+    )
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        store.save_import(existing_import)
+
+        preview = store.preview_master_resolution(incoming_import)
+
+        assert preview.company_id == COMPANY_ID
+        assert preview.customers[0].status == "review_required"
+        assert preview.customers[0].candidates[0].existing_id == existing_import.customers[0].id
+        assert preview.customers[0].candidates[0].match_reasons == ("name_match",)
+        assert preview.products[0].status == "review_required"
+        assert preview.products[0].candidates[0].existing_id == existing_import.products[0].id
+        assert preview.products[0].candidates[0].match_reasons == ("product_identity_match",)
+
+        # A preview must not mutate canonical records or create an import batch.
+        assert len(store.list_customers_for_company(COMPANY_ID)) == 1
+        assert len(store.list_products_for_company(COMPANY_ID)) == 1
+        assert len(store.list_import_batches_for_company(COMPANY_ID)) == 1
+
