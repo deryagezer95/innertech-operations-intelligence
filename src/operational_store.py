@@ -335,6 +335,9 @@ class OperationalStore:
             raise TypeError("site must be a Site instance.")
         try:
             with self._connection:
+                # Acquire the SQLite write reservation before rebuilding the preview,
+                # so no other writer can change master candidates before commit.
+                self._connection.execute("BEGIN IMMEDIATE")
                 company = self._connection.execute(
                     "SELECT id FROM companies WHERE id = ?",
                     (str(site.company_id),),
