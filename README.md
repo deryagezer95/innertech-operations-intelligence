@@ -299,3 +299,20 @@ with FactoryDatasetStore("data/innertech.db") as store:
 ```
 
 The store extends the existing operational SQLite database and writes the factory's canonical entities, import batch, all worksheet source rows and source-row-to-entity links in one transaction. The file checksum provides exact-repeat detection; re-importing the identical workbook returns `already_imported`. If a record conflicts or a database constraint fails, the transaction rolls back. This remains a local development persistence module, not a multi-user or production database service. Canonical record updates are not performed by this import.
+
+## Read persisted factory operational data
+
+After persisting a reference dataset, the store exposes company-scoped readback methods for production orders, work centers, machines, routings, routing operations, work-order operations, downtime, materials, material requirements, inventory balances, suppliers and purchase orders:
+
+```python
+from factory_dataset_store import FactoryDatasetStore
+
+with FactoryDatasetStore("data/innertech.db") as store:
+    production = store.list_production_orders_for_company(company_id)
+    operations = store.list_work_order_operations_for_company(company_id)
+    materials = store.list_materials_for_company(company_id)
+    requirements = store.list_material_requirements_for_company(company_id)
+    balances = store.list_inventory_balances_for_company(company_id)
+```
+
+These APIs return the canonical dataclasses and scope queries through the owning company. Four readback tests cover reopening the database, relationship/decimal preservation and unknown-company isolation. These methods are still under local test verification.
