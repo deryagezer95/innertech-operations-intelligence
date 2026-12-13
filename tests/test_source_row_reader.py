@@ -116,7 +116,7 @@ def test_rejects_blank_delimited_header(tmp_path):
     path = tmp_path / "blank.csv"
     path.write_text("\n\n", encoding="utf-8")
 
-    with pytest.raises(SourceRowReaderError, match="Header row 2 was not found"):
+    with pytest.raises(SourceRowReaderError, match="selected header row is empty"):
         read_source_rows(path, header_row=2)
 
 
@@ -230,3 +230,17 @@ def test_rejects_unsupported_file_type(tmp_path):
 def test_rejects_missing_source_file(tmp_path):
     with pytest.raises(SourceRowReaderError, match="does not exist"):
         read_source_rows(tmp_path / "missing.csv", header_row=1)
+
+
+
+def test_rejects_excel_values_beyond_selected_header_columns(tmp_path):
+    path = tmp_path / "extra.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Order No", "Customer"])
+    sheet.append(["SO-419", "Alpha", "unexpected"])
+    workbook.save(path)
+    workbook.close()
+
+    with pytest.raises(SourceRowReaderError, match="beyond the selected header columns"):
+        read_source_rows(path, header_row=1)
