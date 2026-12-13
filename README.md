@@ -1,6 +1,6 @@
 # InnerTech Operations Intelligence
 
-A CSV-based operational intelligence prototype for B2B order-to-delivery workflows.
+A local operational-intelligence prototype for B2B order-to-delivery and manufacturing workflows.
 
 ## Product direction
 
@@ -10,32 +10,23 @@ The product is intended to complement existing ERP and spreadsheet workflows, no
 
 ## Current capabilities
 
-The current command-line prototype can:
+The repository contains two related command-line workflows.
 
-- Import order records from a CSV file.
-- Validate required fields, dates, quantities, headers and duplicate order IDs.
-- Reject the full import when invalid records are found, while reporting the detected validation errors.
-- Classify active orders as overdue, forecast delay risk, low buffer, insufficient data or confirmed on track.
-- Separate completed orders from active operational work.
-- Produce a management-facing report with portfolio metrics, delivery health indicators, explanations and recommended action groups.
+### Original CSV order prototype
+- Imports and validates single-order CSV records.
+- Classifies delivery health using due dates and available completion estimates.
+- Produces a management-facing report with explanations and grouped actions.
 
-The report groups work into:
+### Manufacturing Operations Intelligence prototype
+- Validates a 31-worksheet synthetic factory workbook and converts 143 linked entities into canonical records.
+- Persists the workbook transactionally in local SQLite, retaining 154 source rows and source-to-entity links.
+- Analyses blocked, overdue and queued production operations, current-stock gaps, inbound procurement evidence and estimated work-center capacity.
+- Aggregates operational evidence into rule-based customer-order risk levels with explanations and recommended actions.
+- Prints an end-to-end management report from the local CLI.
 
-- **Immediate Action**
-- **Review**
-- **Monitor**
-- **Data Check Required**
-- **No Action Required**
+The manufacturing workflow is a synthetic-reference demo, not yet a configurable customer onboarding interface or a production-ready multi-user service. The order-risk levels are rule-based categories, not probabilities or guaranteed delivery predictions.
 
-## Current workflow
-
-```text
-CSV order data
-    -> Data validation
-    -> Order and delivery risk analysis
-    -> Operational report
-    -> Recommended action groups
-```
+## Legacy CSV workflow
 
 ## CSV input format
 
@@ -337,6 +328,26 @@ with FactoryDatasetStore("data/innertech.db") as store:
 
 These APIs return canonical dataclasses and enforce company scope through the owning company/site relationships. Readback tests cover database reopening, relationship and Decimal preservation, calendar/shift persistence, and unknown-company isolation; the user confirmed 376 tests passed after this readback phase.
 
+## Order-level delivery-risk analysis
+
+The order_risk_engine.py module aggregates existing persisted-record findings by customer order. It reports high, medium, low or insufficient-data risk bands, linked production orders, blocked/overdue operations, queued dependencies, shared material-shortage exposure, linked overloaded-capacity days, supporting record IDs and recommended actions.
+
+The current rules flag missed customer delivery dates, blocked/overdue production operations and linked overloaded-capacity estimates as high risk. Queued dependencies and shared material-shortage exposure are medium-risk signals. Missing production-demand links are classified as insufficient data unless a separate high-risk signal already exists. Shared stock shortages are explicitly described as exposure, not as a confirmed order-level material allocation.
+
+The v1 engine does not yet compare future planned production completion with the customer requested-delivery date, calibrate risk using historical outcomes, guarantee that a low-risk order has complete operational evidence, or consolidate repeated recommendations into a deduplicated portfolio action queue. These are the next validation and decision-engine tasks.
+
+### Current risk output from the synthetic demo
+
+| Order | Risk | Main evidence |
+|---|---|---|
+| ORD-26004 | High | Missed requested date, blocked MILL step, three overdue operations |
+| ORD-26002 | High | Three overdue operations and two queued dependencies |
+| ORD-26001 | High | Three overdue operations and two queued dependencies |
+| ORD-26005 | Medium | Shared aluminium stock-shortage exposure |
+| ORD-26003 | Medium | Shared stainless-steel stock-shortage exposure |
+
+These results come from the clearly labelled synthetic dataset and are not real customer outcomes.
+
 ## Initial production-flow, material and capacity analysis
 
 The first read-only analysis slice runs against persisted records, not directly against the workbook:
@@ -372,4 +383,4 @@ Material availability compares unallocated production requirements with the late
 
 The first capacity slice expands recurring shifts into timezone-aware dates, applies recognized full-closure calendar exceptions, and subtracts recorded downtime. Machine-specific downtime removes one machine's share of a machine-hour work center; it does not shut down the entire center. Remaining operation load is estimated from routing setup/cycle seconds and operation quantities, then distributed proportionally across the operation's planned working-shift window. This is a work-center planning estimate, not finite machine scheduling or confirmed bottleneck diagnosis. The source model does not record breaks, crew headcount, or an explicit routing-time basis, so those assumptions appear as coverage warnings. The user confirmed 392 tests passed, including nine focused capacity tests.
 
-The local end-to-end runner in `scripts/run_factory_analysis.py` now validates the synthetic reference workbook, persists its canonical records, runs all three analysis slices and prints a management-oriented report with evidence counts and coverage limitations. Five CLI tests cover successful execution, idempotent repeat execution, missing/invalid input and horizon validation; local verification is pending with 397 total tests expected.
+The local end-to-end runner in scripts/run_factory_analysis.py validates the synthetic reference workbook, persists its canonical records, runs production-flow, material, capacity and order-level delivery-risk analyses, and prints a management-oriented report with evidence counts and coverage limitations. The Order Risk Engine links sales orders to production demand, aggregates blocked/overdue/queued operations, material-shortage exposure and overloaded-capacity evidence, then produces deterministic risk bands and recommended actions. These are explainable rules, not probabilities or promised completion dates. The user verified the integrated project locally with 402 passing tests.
