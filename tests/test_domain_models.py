@@ -15,6 +15,8 @@ from domain_models import (
     Site,
     Machine,
     WorkCenter,
+    Routing,
+    RoutingOperation,
 )
 
 
@@ -240,3 +242,129 @@ def test_inactive_machine_and_work_center_are_preserved():
 
     assert center.active is False
     assert machine.active is False
+
+
+def test_routing_defines_effective_product_process():
+    product_id = UUID(int=101)
+    routing = Routing(
+        product_id=product_id,
+        version="1.0",
+        status="active",
+        effective_from=date(2026, 1, 1),
+        effective_to=date(2026, 12, 31),
+    )
+
+    assert isinstance(routing.id, UUID)
+    assert routing.product_id == product_id
+    assert routing.version == "1.0"
+    assert routing.effective_to == date(2026, 12, 31)
+
+
+def test_routing_allows_open_ended_effectivity():
+    routing = Routing(
+        UUID(int=101),
+        "2.0",
+        "active",
+        date(2026, 1, 1),
+    )
+
+    assert routing.effective_to is None
+
+
+def test_routing_rejects_end_date_before_start_date():
+    with pytest.raises(ValueError, match="effective_to cannot be before"):
+        Routing(
+            UUID(int=101),
+            "1.0",
+            "active",
+            date(2026, 12, 31),
+            date(2026, 1, 1),
+        )
+
+
+def test_routing_rejects_blank_version():
+    with pytest.raises(ValueError, match="version"):
+        Routing(UUID(int=101), "  ", "active", date(2026, 1, 1))
+
+
+def test_routing_operation_defines_ordered_work_center_step():
+    operation = RoutingOperation(
+        routing_id=UUID(int=101),
+        sequence=20,
+        operation_code="CUT",
+        work_center_id=UUID(int=202),
+        setup_time_seconds=Decimal("300"),
+        cycle_time_seconds=Decimal("12.5"),
+        output_uom="piece",
+    )
+
+    assert isinstance(operation.id, UUID)
+    assert operation.sequence == 20
+    assert operation.setup_time_seconds == Decimal("300")
+    assert operation.cycle_time_seconds == Decimal("12.5")
+
+
+def test_routing_operation_allows_zero_setup_time():
+    operation = RoutingOperation(
+        UUID(int=101),
+        10,
+        "PACK",
+        UUID(int=202),
+        Decimal("0"),
+        Decimal("4"),
+        "box",
+    )
+
+    assert operation.setup_time_seconds == Decimal("0")
+
+
+def test_routing_operation_rejects_zero_sequence():
+    with pytest.raises(ValueError, match="sequence must be greater than zero"):
+        RoutingOperation(
+            UUID(int=101),
+            0,
+            "CUT",
+            UUID(int=202),
+            Decimal("0"),
+            Decimal("5"),
+            "piece",
+        )
+
+
+def test_routing_operation_rejects_negative_setup_time():
+    with pytest.raises(ValueError, match="setup_time_seconds cannot be negative"):
+        RoutingOperation(
+            UUID(int=101),
+            10,
+            "CUT",
+            UUID(int=202),
+            Decimal("-1"),
+            Decimal("5"),
+            "piece",
+        )
+
+
+def test_routing_operation_rejects_negative_cycle_time():
+    with pytest.raises(ValueError, match="cycle_time_seconds cannot be negative"):
+        RoutingOperation(
+            UUID(int=101),
+            10,
+            "CUT",
+            UUID(int=202),
+            Decimal("0"),
+            Decimal("-5"),
+            "piece",
+        )
+
+
+def test_routing_operation_requires_output_unit():
+    with pytest.raises(ValueError, match="output_uom"):
+        RoutingOperation(
+            UUID(int=101),
+            10,
+            "CUT",
+            UUID(int=202),
+            Decimal("0"),
+            Decimal("5"),
+            " ",
+        )
