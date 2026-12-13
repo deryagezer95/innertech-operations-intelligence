@@ -89,7 +89,7 @@ def make_profile(company_id=COMPANY_ID, profile_id=None, source_system_id=None):
 
 
 def write_source(tmp_path, *, quantity="10.5", customer_name="Adana Makine",
-                 product_name="Pump", order_number="SO-701", unused=None):
+                 sku="P-01", product_name="Pump", order_number="SO-701", unused=None):
     path = tmp_path / f"orders-{len(list(tmp_path.iterdir()))}.csv"
     headers = list(HEADERS)
     row = [
@@ -100,7 +100,7 @@ def write_source(tmp_path, *, quantity="10.5", customer_name="Adana Makine",
         "TRY",
         "C-01",
         customer_name,
-        "P-01",
+        sku,
         product_name,
         "finished_good",
         "EA",
@@ -179,7 +179,7 @@ def test_conflicting_site_code_is_not_silently_reassigned(tmp_path):
 
 def test_saves_all_import_records_and_preserves_decimal_and_source_rows(tmp_path):
     database = tmp_path / "operational.db"
-    imported = make_import(tmp_path, source_system_id=None) if False else make_import(tmp_path)
+    imported = make_import(tmp_path)
 
     with OperationalStore(database) as store:
         prepare_store(store)
@@ -314,6 +314,56 @@ def test_changed_order_quantity_is_rejected_and_transaction_rolls_back(tmp_path)
         assert len(store.list_sales_order_lines_for_company(COMPANY_ID)) == 1
         assert len(store.list_import_batches_for_company(COMPANY_ID)) == 1
         assert store.list_sales_order_lines_for_company(COMPANY_ID)[0].ordered_qty == Decimal("10.5")
+
+
+def test_failed_import_rolls_back_new_rows_inserted_before_later_conflict(tmp_path):
+    original = make_import(tmp_path, quantity="10.5")
+    changed_path = write_source(
+        tmp_path,
+        order_number="SO-702",
+        sku="P-02",
+        product_name="Valve",
+    )
+    with changed_path.open("a", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(
+            (
+                "SO-701",
+                "2026-12-10",
+                "2026-12-20",
+                "Open",
+                "TRY",
+                "C-01",
+                "Adana Makine",
+                "P-01",
+                "Pump",
+                "finished_good",
+                "EA",
+                "12",
+                "EA",
+                "1",
+                "25.50",
+            )
+        )
+    changed = import_sales_orders(
+        changed_path,
+        profile=make_profile(),
+        site_id=SITE_ID,
+        header_row=1,
+        imported_at=datetime(2026, 12, 13, 10, tzinfo=timezone.utc),
+    )
+
+    with OperationalStore(tmp_path / "operational.db") as store:
+        prepare_store(store)
+        store.save_import(original)
+
+        with pytest.raises(OperationalStoreConflictError, match="sales_order_lines"):
+            store.save_import(changed)
+
+        assert [product.sku for product in store.list_products_for_company(COMPANY_ID)] == ["P-01"]
+        assert [order.order_number for order in store.list_sales_orders_for_company(COMPANY_ID)] == ["SO-701"]
+        assert len(store.list_sales_order_lines_for_company(COMPANY_ID)) == 1
+        assert len(store.list_import_batches_for_company(COMPANY_ID)) == 1
 
 
 def test_conflicting_customer_master_data_is_rejected(tmp_path):
