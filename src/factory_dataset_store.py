@@ -13,11 +13,14 @@ from domain_models import ImportBatch, SourceRecord
 from factory_dataset_adapter import FactoryDataset, FactorySourceRow
 from domain_models import (
     DowntimeEvent,
+    GoodsReceipt,
+    GoodsReceiptLine,
     InventoryBalance,
     Machine,
     Material,
     MaterialRequirement,
     ProductionOrder,
+    ProductionOrderDemand,
     PurchaseOrder,
     PurchaseOrderLine,
     Routing,
@@ -1254,6 +1257,88 @@ class FactoryDatasetStore(OperationalStore):
                 line_number=row["line_number"], material_id=UUID(row["material_id"]),
                 ordered_qty=Decimal(row["ordered_qty"]), uom=row["uom"],
                 promised_date=date.fromisoformat(row["promised_date"]) if row["promised_date"] else None,
+            )
+            for row in rows
+        )
+
+    def list_production_order_demands_for_company(
+        self, company_id: UUID
+    ) -> tuple[ProductionOrderDemand, ...]:
+        """Read production allocations through company-owned production orders."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT d.id, d.production_order_id, d.sales_order_line_id,
+                   d.allocated_qty, d.uom
+            FROM production_order_demands d
+            JOIN production_orders p ON p.id = d.production_order_id
+            WHERE p.company_id = ?
+            ORDER BY p.production_number, d.id
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            ProductionOrderDemand(
+                id=UUID(row["id"]),
+                production_order_id=UUID(row["production_order_id"]),
+                sales_order_line_id=UUID(row["sales_order_line_id"]),
+                allocated_qty=Decimal(row["allocated_qty"]),
+                uom=row["uom"],
+            )
+            for row in rows
+        )
+
+    def list_goods_receipts_for_company(
+        self, company_id: UUID
+    ) -> tuple[GoodsReceipt, ...]:
+        """Read supplier receipts through company-owned purchase orders."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT g.id, g.purchase_order_id, g.received_at,
+                   g.supplier_document_number
+            FROM goods_receipts g
+            JOIN purchase_orders p ON p.id = g.purchase_order_id
+            WHERE p.company_id = ?
+            ORDER BY g.received_at, g.id
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            GoodsReceipt(
+                id=UUID(row["id"]),
+                purchase_order_id=UUID(row["purchase_order_id"]),
+                received_at=datetime.fromisoformat(row["received_at"]),
+                supplier_document_number=row["supplier_document_number"],
+            )
+            for row in rows
+        )
+
+    def list_goods_receipt_lines_for_company(
+        self, company_id: UUID
+    ) -> tuple[GoodsReceiptLine, ...]:
+        """Read receipt quantities through both receipt and PO ownership."""
+        self._ensure_open()
+        rows = self._connection.execute(
+            """
+            SELECT l.id, l.goods_receipt_id, l.purchase_order_line_id,
+                   l.inventory_location_id, l.received_qty, l.uom
+            FROM goods_receipt_lines l
+            JOIN goods_receipts g ON g.id = l.goods_receipt_id
+            JOIN purchase_orders p ON p.id = g.purchase_order_id
+            WHERE p.company_id = ?
+            ORDER BY g.received_at, l.id
+            """,
+            (str(company_id),),
+        ).fetchall()
+        return tuple(
+            GoodsReceiptLine(
+                id=UUID(row["id"]),
+                goods_receipt_id=UUID(row["goods_receipt_id"]),
+                purchase_order_line_id=UUID(row["purchase_order_line_id"]),
+                inventory_location_id=UUID(row["inventory_location_id"]),
+                received_qty=Decimal(row["received_qty"]),
+                uom=row["uom"],
             )
             for row in rows
         )
