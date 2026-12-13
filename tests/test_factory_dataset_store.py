@@ -147,3 +147,17 @@ def test_database_rejects_a_dataset_without_a_single_company(tmp_path):
                 multi_company,
                 source_checksum="sha256:multi-company",
             )
+
+
+def test_store_can_hash_validate_and_import_the_workbook_in_one_call(tmp_path):
+    workbook_path = generate_demo_factory(tmp_path / "factory.xlsx", REFERENCE_DATE)
+
+    with FactoryDatasetStore(tmp_path / "operations.db") as store:
+        first = store.save_factory_workbook(workbook_path)
+        second = store.save_factory_workbook(workbook_path)
+
+        assert first.status == "saved"
+        assert second.status == "already_imported"
+        assert first.import_batch_id == second.import_batch_id
+        assert first.total_entities == 143
+        assert first.total_source_records == 154
