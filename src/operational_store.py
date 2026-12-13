@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from domain_models import (
@@ -18,6 +19,9 @@ from domain_models import (
     SourceRecord,
 )
 from sales_order_importer import SalesOrderImportResult
+
+if TYPE_CHECKING:
+    from master_resolution import MasterResolutionPreview
 
 
 SCHEMA_VERSION = 1
@@ -305,7 +309,7 @@ class OperationalStore:
     def preview_master_resolution(
         self,
         result: SalesOrderImportResult,
-    ):
+    ) -> "MasterResolutionPreview":
         """Build a non-mutating review against this company's stored masters."""
         self._ensure_open()
         if not isinstance(result, SalesOrderImportResult):
