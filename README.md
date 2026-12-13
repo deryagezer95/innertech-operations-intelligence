@@ -94,13 +94,13 @@ Install the Excel reader dependency:
 python -m pip install -r requirements.txt
 ```
 
-## Column mapping suggestions (development module)
+## Source inspection and column mapping workflow (development modules)
 
-The standalone `field_mapper.py` module can suggest canonical fields for known English and Turkish source-column labels using an explicit alias catalogue.
+The `source_inspector.py` module previews CSV, TSV and multi-sheet XLSX files. It reports worksheet names, candidate header rows, column labels, sample rows, hidden-sheet indicators and structural warnings.
 
-It deliberately avoids fuzzy matching. Unknown labels remain unmatched, aliases shared by multiple canonical fields are marked ambiguous, duplicate source headers are flagged, and multiple source columns targeting one canonical field are marked as a collision. Every result is a suggestion only; a user-facing workflow must collect confirmation before saving a mapping profile.
+The `field_mapper.py` module suggests canonical fields for known English and Turkish column labels using an explicit alias catalogue. It deliberately avoids fuzzy matching: unknown labels remain unmatched, ambiguous aliases are flagged, duplicate source columns are held back, and multiple columns targeting one canonical field are marked as a collision.
 
-This module currently provides deterministic suggestions as a Python function. It is not yet connected to the source inspector, a mapping interface, or an import pipeline.
+The `source_mapping_preview.py` module connects these two steps. A caller can inspect a file and receive mapping suggestions for each worksheet in one operation. Suggestions remain unconfirmed; there is not yet a user interface or a saved mapping-profile/import workflow.
 
 ## Generate demonstration data
 
