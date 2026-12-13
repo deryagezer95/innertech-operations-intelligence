@@ -119,7 +119,6 @@ def _inspect_delimited_file(
                     dialect = csv.excel
             else:
                 dialect = csv.excel_tab
-                dialect.delimiter = delimiter
 
             reader = csv.reader(source_file, dialect=dialect, strict=True)
             previous_line_end = 0
