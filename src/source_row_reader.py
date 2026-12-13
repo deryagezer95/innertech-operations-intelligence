@@ -196,7 +196,7 @@ def _read_workbook(
             )
 
         worksheet = workbook[sheet_name]
-        if header_row > worksheet.max_row:
+        if worksheet.max_row is not None and header_row > worksheet.max_row:
             raise SourceRowReaderError(
                 f"Header row {header_row} is outside worksheet '{sheet_name}'."
             )
@@ -209,7 +209,7 @@ def _read_workbook(
             ),
             None,
         )
-        if raw_header is None:
+        if raw_header is None or _is_empty(raw_header):
             raise SourceRowReaderError(
                 f"Header row {header_row} was not found in worksheet '{sheet_name}'."
             )
