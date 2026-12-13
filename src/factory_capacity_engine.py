@@ -603,7 +603,7 @@ def analyze_capacity(
                     "Capacity could not be quantified because the capacity unit or "
                     "active resource count is unavailable."
                 )
-            elif scheduled_capacity == 0 and planned_load == 0:
+            elif available_capacity == 0 and planned_load == 0:
                 status = "no_scheduled_capacity"
                 utilization = None
                 scheduled_value = scheduled_capacity
