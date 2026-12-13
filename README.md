@@ -151,17 +151,26 @@ with OperationalStore("data/innertech.db") as store:
     print(saved.status)
 ```
 
-The import transaction writes customer and product masters, sales-order headers and lines, the import batch, and source-row provenance together. Company/site ownership and record relationships are checked before commit. Exact repeat imports return `already_imported`; unchanged canonical records arriving in a different source file are reused while the new import provenance is retained. If an existing customer, product, order or line has changed values, the import is rejected and the transaction is rolled back rather than silently overwriting stored data.
+The import transaction writes customer and product masters, sales-order headers and lines, the import batch, source-row provenance and master-resolution decisions together. Every successful import requires a complete `MasterResolutionPlan` built from the latest store preview and explicit customer/product choices. Linked orders and lines point to the selected existing master IDs. A different source customer code or product SKU is stored as a company-scoped alias after the link is confirmed. Existing canonical master values are never silently overwritten; changed order or line values that conflict with stored records reject the full transaction. Exact repeat imports return `already_imported` when their resolved master targets are unchanged.
 
-The mapping-profile and operational stores can use the same SQLite file. This remains a local development persistence layer, not a multi-user or production database service. Applying explicit master-resolution choices to imports, external-code/SKU alias persistence, change-review/update workflows and a user-facing review screen are still pending.
+The mapping-profile and operational stores can use the same SQLite file. The operational schema is at version 2 and upgrades the first operational schema by adding customer-code aliases, product-SKU aliases and import master-resolution audit records. This remains a local development persistence layer, not a multi-user or production database service. A user-facing mapping/import/review screen, a separate master-data change-approval/update workflow and direct source-row-to-canonical-record links are still pending.
 
 ## Customer and product master review (development module)
 
-The `master_resolution.py` module compares a validated import with the company's persisted customer and product masters. `OperationalStore.preview_master_resolution(import_result)` builds a read-only preview. It suggests candidates only from exact normalized customer-code/name matches, exact product-SKU matches, or an exact normalized product name/type/base-unit identity. It does not use fuzzy matching and never accepts a suggestion automatically.
+The `master_resolution.py` module compares a validated import with the company's persisted customer and product masters. `OperationalStore.preview_master_resolution(import_result)` builds a read-only preview. It suggests candidates only from exact normalized customer primary-code/alias or name matches, exact product primary-SKU/alias matches, or an exact normalized product name/type/base-unit identity. It does not use fuzzy matching and never accepts a suggestion automatically. Previously approved aliases are included in later previews.
 
-Each imported master requires an explicit `MasterResolutionChoice`: link to one of the candidates or create a new master when no exact code/SKU conflict exists. `build_master_resolution_plan` validates that every incoming customer and product has exactly one valid choice. A suggested candidate ID is only a display hint, not an accepted decision.
+Each imported master requires an explicit `MasterResolutionChoice`: link to one of the candidates or create a new master when no exact code/SKU conflict exists. `build_master_resolution_plan` validates that every incoming customer and product has exactly one valid choice. 
+A suggested candidate ID is only a display hint, not an accepted decision. The caller must collect one explicit choice for each imported customer and product, then submit the resulting plan:
 
-This is the review and decision-validation layer only. The validated plan is not yet applied by `OperationalStore.save_import`; alias persistence, linking order/line foreign keys to selected existing masters, and an end-user review screen remain future work. Until that integration is complete, use the current importer/store flow only when the incoming master codes are already consistent with persisted records.
+```python
+from master_resolution import build_master_resolution_plan
+
+preview = store.preview_master_resolution(import_result)
+plan = build_master_resolution_plan(preview, confirmed_choices)
+save_result = store.save_import(import_result, resolution_plan=plan)
+```
+
+The `OperationalStore.save_import(import_result, resolution_plan=plan)` method revalidates the supplied plan inside the write transaction. It applies approved links to sales-order customer IDs and sales-order-line product IDs, stores alternate codes/SKUs as aliases, and records the decision and resolved target IDs against the import batch. Alias ownership is unique within a company; an alias cannot be reassigned to a different master. Repeating the same import must preserve the same resolved target IDs. A change to those targets is rejected rather than silently redirecting historical data. The plan is applied by the development API; an end-user review screen and a safe, separately approved workflow for changing an existing canonical master are not yet implemented.
 
 ## Generate demonstration data
 
