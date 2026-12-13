@@ -1,0 +1,221 @@
+# InnerTech Canonical Manufacturing Data Model — v1
+
+**Status:** Architecture specification. This document defines the target normalized domain model; it does not claim that these entities are implemented in the current codebase.
+
+## 1. Design objectives
+
+The canonical model must let InnerTech combine different customer spreadsheets and system exports without forcing every customer to adopt one InnerTech-specific workbook.
+
+The model must:
+
+- Represent the relationships between customer demand, production, work-center capacity, machines, materials and suppliers.
+- Preserve the source file, worksheet and row behind imported values.
+- Distinguish planned values, estimates, actual events and calculated insights.
+- Make incomplete data explicit rather than inventing values.
+- Support one company with one or more production sites.
+- Allow a first implementation with one site and a limited subset of entities, then expand without redesigning the whole model.
+- Keep the current order-to-delivery prototype operational while the new model is introduced.
+
+## 2. Modeling rules
+
+### 2.1 Identifiers
+
+Every canonical record has an immutable internal ID. Use UUIDs for internal IDs.
+
+Business identifiers such as order number, SKU, machine code and supplier code are stored separately as external codes or their relevant business-code field. They are not assumed globally unique; uniqueness is scoped to the company or site and source system where appropriate.
+
+Imported source identifiers must be retained so that a record can be traced back to the originating system.
+
+### 2.2 Time and date
+
+- Delivery commitments and supplier promised dates are calendar dates when the source supplies only a date.
+- Actual and planned operation events use timestamps with timezone information.
+- Store timestamps consistently in UTC; retain the source timezone or site timezone used to interpret local timestamps.
+- Work calendars and shifts use the production site's local timezone.
+- Never silently convert a date-only commitment into a timestamp or infer a shift calendar that the business did not provide.
+
+### 2.3 Quantities, units and money
+
+- Quantities use decimal-capable numeric storage; do not assume every manufactured or purchased quantity is an integer.
+- Every quantity has an explicit unit of measure (UOM).
+- Store operation durations in a consistent base unit (seconds) and display them in suitable units.
+- Store currency amounts with an explicit ISO currency code and decimal precision; do not combine different currencies without a recorded conversion rate and effective date.
+- Avoid floating-point arithmetic for quantities, costs and rates where exact decimal arithmetic is required.
+
+### 2.4 Status and provenance
+
+- Canonical statuses use documented internal values.
+- Source-specific status labels are preserved in import provenance and mapped through a customer/source mapping profile.
+- Do not treat an unknown source status as active, complete or cancelled without an explicit mapping decision.
+- Every imported value should be traceable to an import batch, source file, worksheet (when relevant) and source row/record.
+- Calculated insights must record the report reference time, rule/version and source records used.
+
+## 3. Entity groups
+
+The table below defines the v1 target. Some entities are required only when the corresponding analysis module is enabled.
+
+### 3.1 Organization and source lineage
+
+| Entity | Key fields | Purpose |
+|---|---|---|
+| Company | id, name, base_currency, default_timezone | Customer organization / data boundary |
+| Site | id, company_id, code, name, timezone, address_region | Factory or operating location |
+| SourceSystem | id, company_id, name, system_type | Origin such as ERP, spreadsheet process or MRP export |
+| MappingProfile | id, company_id, source_system_id, name, version, mapping_definition | Reusable mapping from source columns and values to canonical fields |
+| ImportBatch | id, company_id, source_system_id, mapping_profile_id, imported_at, source_file_name, checksum, status | One import attempt and its validation outcome |
+| SourceRecord | id, import_batch_id, sheet_name, row_number, source_record_key, raw_payload | Original row-level provenance |
+
+A source row can contribute to one or more canonical records. Canonical records should retain one or more SourceRecord links, not only a filename string.
+
+### 3.2 Customers, products and demand
+
+| Entity | Key fields | Purpose |
+|---|---|---|
+| Customer | id, company_id, external_code, name, active | Buyer/customer account |
+| Product | id, company_id, sku, name, product_type, base_uom, active | Finished good, intermediate or item |
+| SalesOrder | id, company_id, site_id, customer_id, order_number, order_date, requested_delivery_date, status, currency | Commercial order header |
+| SalesOrderLine | id, sales_order_id, line_number, product_id, ordered_qty, uom, unit_price | Ordered product and quantity |
+
+An order header may contain multiple lines. Delivery and production analysis should use line-level quantities and commitments when available. If the source provides only a header-level due date, preserve that fact and do not pretend it is line-specific.
+
+### 3.3 Production definition and execution
+
+| Entity | Key fields | Purpose |
+|---|---|---|
+| BillOfMaterial | id, product_id, version, status, effective_from, effective_to | Versioned material recipe for a product |
+| BillOfMaterialLine | id, bom_id, material_id, quantity_per, uom, scrap_factor | Material quantity required per parent product |
+| Routing | id, product_id, version, status, effective_from, effective_to | Ordered set of production operations |
+| RoutingOperation | id, routing_id, sequence, operation_code, work_center_id, setup_time_seconds, cycle_time_seconds, output_uom | Standard production step |
+| ProductionOrder | id, company_id, site_id, production_number, product_id, planned_qty, completed_qty, planned_start, planned_finish, status | Work required to manufacture a product |
+| ProductionOrderDemand | id, production_order_id, sales_order_line_id, allocated_qty, uom | Links production supply to one or more customer order lines |
+| WorkCenter | id, site_id, code, name, capacity_uom, active | Production area or shared resource group |
+| Machine | id, site_id, work_center_id, code, name, machine_type, active | Specific production equipment |
+| WorkOrderOperation | id, production_order_id, routing_operation_id, sequence, work_center_id, machine_id, planned_start, planned_finish, actual_start, actual_finish, planned_qty, completed_qty, status | Actual/planned execution of a production step |
+| OperationEvent | id, work_order_operation_id, event_type, occurred_at, quantity, reason_code, notes | Append-only operation history such as started, paused, resumed, completed or quantity reported |
+
+A production order may serve one or more sales order lines. The ProductionOrderDemand link makes this relationship explicit.
+
+A work-center operation may not have a specific machine assigned yet. A missing machine assignment must not be interpreted as machine failure or machine unavailability.
+
+### 3.4 Capacity and downtime
+
+| Entity | Key fields | Purpose |
+|---|---|---|
+| WorkCalendar | id, site_id, name, timezone | Calendar defining working availability |
+| Shift | id, work_calendar_id, name, weekday, start_local_time, end_local_time, effective_from, effective_to | Recurring shift template |
+| CalendarException | id, work_calendar_id, start_at, end_at, exception_type, reason | Holiday, planned closure or one-off availability change |
+| DowntimeEvent | id, site_id, work_center_id, machine_id, start_at, end_at, downtime_type, planned, reason_code | Recorded equipment or work-center unavailability |
+
+Available capacity is derived from the assigned calendar and shifts, adjusted for calendar exceptions and downtime. Do not store an unexplained single capacity figure when it can be derived from underlying availability records.
+
+A confirmed bottleneck requires evidence beyond high utilization alone. Relevant evidence may include queue growth, waiting time, throughput loss, operation lateness and delivery impact over a defined time window.
+
+### 3.5 Materials, inventory and procurement
+
+| Entity | Key fields | Purpose |
+|---|---|---|
+| Material | id, company_id, material_code, name, base_uom, active | Raw material or component |
+| InventoryLocation | id, site_id, code, name | Warehouse or stock location |
+| InventoryBalance | id, material_id, inventory_location_id, on_hand_qty, reserved_qty, as_of_at | Recorded inventory snapshot |
+| MaterialRequirement | id, production_order_id, work_order_operation_id, material_id, required_qty, allocated_qty, uom, required_at | Material demand for production |
+| Supplier | id, company_id, supplier_code, name, active | Supplier account |
+| PurchaseOrder | id, company_id, site_id, supplier_id, po_number, order_date, status, currency | Procurement order header |
+| PurchaseOrderLine | id, purchase_order_id, line_number, material_id, ordered_qty, received_qty, uom, promised_date, actual_receipt_date | Supplier commitment and receipt |
+
+InventoryBalance is a time-stamped snapshot, not a complete inventory ledger. If a source provides movements or lots, those can be added later as separate entities.
+
+Material shortage analysis must account for units, reservations, required dates and the relevant production demand. Do not compare quantities with incompatible units.
+
+## 4. Relationship map
+
+The primary trace from a customer commitment to a possible production constraint is:
+
+    Customer
+      └── SalesOrder
+            └── SalesOrderLine
+                  └── ProductionOrderDemand
+                        └── ProductionOrder
+                              ├── WorkOrderOperation
+                              │     ├── WorkCenter
+                              │     │     └── Machine
+                              │     ├── OperationEvent
+                              │     └── DowntimeEvent (via work center or machine)
+                              └── MaterialRequirement
+                                    └── Material
+                                          ├── InventoryBalance
+                                          └── PurchaseOrderLine
+                                                └── Supplier
+
+The product and its active BOM and Routing versions define what materials and operations are expected. Work calendars and shifts define when capacity is available.
+
+## 5. Integrity and validation rules
+
+1. Every child record must belong to the same company/site boundary as its parent relationship.
+2. Business codes must be unique within their documented scope, not assumed globally unique.
+3. Ordered, planned, completed, received, reserved and allocated quantities must be non-negative; completed/received amounts may not exceed their relevant totals unless the business explicitly supports overproduction or over-receipt.
+4. Effective date ranges for BOM and Routing versions must be valid and non-ambiguous for the production date.
+5. A WorkOrderOperation must reference a valid production order and work center. A machine assignment, if present, must be compatible with that work center.
+6. Actual finish must not precede actual start. Planned finish must not precede planned start.
+7. Downtime end must not precede downtime start. Open downtime events may have no end time and must be treated as ongoing.
+8. Inventory balances, material requirements and purchase quantities must use compatible units or an explicit conversion.
+9. Unknown source statuses, ambiguous dates and unmapped units must be surfaced as data-quality issues.
+10. Missing optional production or capacity data disables only the analyses that depend on it; it must not invalidate otherwise usable order data.
+11. Re-importing the same source file must not silently duplicate canonical records. Matching and update rules must be based on company, source system, source key and mapping/version rules.
+12. Derived insights must be reproducible from source record references, report date/time and rule version.
+
+## 6. Analysis dependencies
+
+| Analysis | Required core entities |
+|---|---|
+| Order delivery health | SalesOrder, SalesOrderLine, Customer and estimate/actual completion data |
+| Production progress | ProductionOrder, WorkOrderOperation, OperationEvent |
+| Work-in-progress by stage | ProductionOrder, WorkOrderOperation and operation status/timestamps |
+| Work-center load | WorkOrderOperation, WorkCenter, WorkCalendar, Shift and CalendarException |
+| Machine downtime impact | Machine, WorkCenter, DowntimeEvent and affected operations |
+| Material shortage | MaterialRequirement, Material, InventoryBalance and compatible UOM |
+| Supplier delay impact | PurchaseOrderLine, Supplier, MaterialRequirement and required dates |
+| Order-to-cause trace | ProductionOrderDemand links plus the relevant operation/material/capacity records |
+
+An analysis must expose which prerequisites were present, missing or inferred. Inferred relationships require user confirmation or a clearly marked confidence level.
+
+## 7. Incremental implementation plan
+
+Do not build every entity at once. Implement the model in verified slices while retaining the existing order-to-delivery tests.
+
+### Slice 1 — Reference factory foundation
+- Company, Site, Customer and Product.
+- SalesOrder and SalesOrderLine.
+- WorkCenter and Machine.
+- ProductionOrder and ProductionOrderDemand.
+- A coherent synthetic dataset with stable relationships.
+
+### Slice 2 — Production flow
+- Routing, RoutingOperation, WorkOrderOperation and OperationEvent.
+- Planned versus actual production progress.
+- Work-in-progress and queue analysis.
+
+### Slice 3 — Capacity and downtime
+- WorkCalendar, Shift, CalendarException and DowntimeEvent.
+- Load-to-capacity and possible bottleneck analysis with evidence.
+
+### Slice 4 — Materials and procurement
+- Material, BOM and BOM lines.
+- InventoryLocation and InventoryBalance.
+- MaterialRequirement, Supplier, PurchaseOrder and PurchaseOrderLine.
+- Material and supplier exposure analysis.
+
+### Slice 5 — Import lineage
+- SourceSystem, MappingProfile, ImportBatch and SourceRecord.
+- Multi-sheet workbook/CSV mapping and reproducible imports.
+
+## 8. Explicit compatibility rule
+
+The existing src/order_model.py and CSV loader are part of the first working prototype. Do not replace or rename them as part of the first domain-model commit.
+
+Introduce the new canonical model alongside the existing code. Add adapters and migrate one analysis slice at a time. Keep the existing 72-test suite green throughout the transition; add domain-model tests before connecting the new model to the reporting engine.
+
+## 9. Current implementation status
+
+At the time this specification was written, the repository implements a single-order CSV loader, rule-based delivery risk and priority logic, a CLI report and 72 automated tests. It does not yet implement the canonical entities in this document, workbook mapping, database persistence, production flow analysis, capacity analysis, machine downtime analysis or material/supplier intelligence.
+
+This document is the v1 design contract for building those capabilities; it is not evidence that they are already available.
