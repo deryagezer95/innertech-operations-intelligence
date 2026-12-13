@@ -328,7 +328,7 @@ def analyze_production_flow(
                         evidence_record_ids=(operation.id, production.id),
                         explanation=(
                             f"{operation_code} on production order {production.production_number} "
-                            f"has {remaining} {production.planned_qty and 'units'} remaining, "
+                            f"has {remaining} units remaining, "
                             f"and its planned finish {operation.planned_finish.date().isoformat()} "
                             f"is before the analysis date {data.reference_date.isoformat()}."
                         ),
