@@ -270,3 +270,18 @@ for issue in preview.issues:
 ```
 
 The reader checks all 31 required worksheets, required headers, duplicate or missing primary keys, declared foreign-key relationships and the scenario reference date. It retains source worksheet row numbers so issues can be traced back to Excel. This is the strict reference-workbook reader only: it does not yet create every canonical domain object, persist all factory entities or provide the configurable upload/mapping UI.
+
+## Convert the synthetic workbook to canonical domain records
+
+After validating the synthetic factory workbook, convert it to typed in-memory domain objects:
+
+```python
+from factory_dataset_adapter import load_factory_dataset
+
+dataset = load_factory_dataset("data/demo_factory.xlsx")
+print(dataset.entity_count)
+print(len(dataset.sales_orders), len(dataset.production_orders))
+print(len(dataset.material_requirements), len(dataset.purchase_orders))
+```
+
+The adapter converts all operational worksheets into the existing `domain_models.py` dataclasses, maps source IDs to stable UUIDs, preserves cross-entity relationships, and retains scenario metadata. It refuses a preview with structural or reference issues. This is an in-memory conversion only: it does not write to SQLite, replace customer-specific mapping profiles, or provide a general-purpose multi-workbook importer.
