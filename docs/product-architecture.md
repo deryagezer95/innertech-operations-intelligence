@@ -47,7 +47,7 @@ The normalized model should be relational and support at least these entities:
 
 | Entity | Purpose |
 |---|---|
-| Customer | Customer identity and delivery relationship |
+| Company / site | Customer organization and operating/factory location boundary |\n| Source system / mapping profile | Origin of imported records and reusable source-column mapping |\n| Import batch / source record | Import attempt and row-level provenance back to file, sheet and row |\n| Customer | Customer identity and delivery relationship |
 | Product | Finished good or sellable item |
 | Sales order / order line | Customer demand, quantity and requested delivery |
 | Production order | Manufacturing demand linked to one or more sales order lines |
@@ -205,7 +205,17 @@ The UCI AI4I 2020 Predictive Maintenance Dataset contains 10,000 synthetic indus
 
 For end-to-end product development, InnerTech should create and maintain its own coherent synthetic reference factory dataset. Each generated row must be traceable to its generation rules and must never be presented as customer or real factory data.
 
-## 9. Explicit non-goals
+## 9. Current implementation checkpoint
+
+The current branch contains an earlier working command-line prototype plus an expanding canonical Python data-model layer. The local test run reported by the developer currently has 178 passing tests.
+
+Implemented model groups include organization/customer/product, sales demand, production orders and operation flow, work centers and machines, calendars and downtime, BOM/material requirements, stock snapshots, suppliers and purchase orders, partial goods-receipt events, and source/import lineage.
+
+These are currently in-memory dataclasses. They are not yet connected to multi-sheet Excel/CSV parsing, a database, an import/mapping workflow, or the analysis engines described above. The existing order-to-delivery prototype remains separate and operational; no production/capacity/material risk analysis should be advertised as implemented until the relevant data pipeline and engines are connected and verified.
+
+The next implementation focus is flexible source ingestion: preview a workbook or CSV, map its fields to canonical fields, validate the rows, retain source lineage and produce a clear import result. The target workflow is not yet available in the application.
+
+## 10. Explicit non-goals
 
 The product will not initially:
 - Replace ERP, MRP, MES, accounting or warehouse-management systems.
@@ -215,7 +225,7 @@ The product will not initially:
 - Claim a confirmed bottleneck when the available records show only a possible capacity constraint.
 - Claim production readiness, customer adoption or product-market fit based only on tests or synthetic demonstrations.
 
-## 10. Definition of a credible first complete product
+## 11. Definition of a credible first complete product
 
 A first complete demonstrable product is reached when a user can:
 
