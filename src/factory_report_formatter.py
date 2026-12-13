@@ -40,6 +40,7 @@ def format_factory_analysis_report(
         f"Overdue incomplete operations: {report.overdue_operation_count}",
         f"Materials with current-stock shortages: {report.material_shortage_count}",
         f"Overloaded work-center days (estimate): {report.overloaded_capacity_day_count}",
+        f"High-risk customer orders: {report.high_risk_order_count}",
         "",
         "PRODUCTION FLOW",
     ]
@@ -100,6 +101,45 @@ def format_factory_analysis_report(
                     f"{item.uom}, promised {promised} ({timing}); not counted as stock."
                 )
             lines.append(f"  {item.explanation}")
+
+    lines.extend(["", "ORDER DELIVERY RISK"])
+    if not report.order_risk_findings:
+        lines.append("No customer orders were available for delivery-risk analysis.")
+    else:
+        for item in report.order_risk_findings:
+            delivery = item.requested_delivery_date.isoformat()
+            production = (
+                ", ".join(item.linked_production_numbers)
+                if item.linked_production_numbers
+                else "No linked production order"
+            )
+            lines.append(
+                f"- [{item.risk_level.upper()}] {item.order_number}: "
+                f"requested delivery {delivery}; production: {production}"
+            )
+            lines.append(
+                f"  Blocked operations: {item.blocked_operation_count}; "
+                f"overdue operations: {item.overdue_operation_count}; "
+                f"queued dependencies: {item.queued_dependency_count}"
+            )
+            if item.material_shortage_exposures:
+                lines.append(
+                    "  Shared material shortage exposure: "
+                    + ", ".join(item.material_shortage_exposures)
+                )
+            if item.material_data_gaps:
+                lines.append(
+                    "  Material data gaps: " + ", ".join(item.material_data_gaps)
+                )
+            if item.overloaded_capacity_days:
+                lines.append(
+                    "  Overloaded capacity days: "
+                    + ", ".join(day.isoformat() for day in item.overloaded_capacity_days)
+                )
+            for reason in item.risk_reasons:
+                lines.append(f"  Reason: {reason}")
+            for action in item.recommended_actions:
+                lines.append(f"  Recommended action: {action}")
 
     lines.extend(["", "WORK-CENTER CAPACITY — ESTIMATE"])
     if not report.capacity_findings:
