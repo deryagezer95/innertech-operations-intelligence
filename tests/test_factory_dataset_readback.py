@@ -32,6 +32,9 @@ def test_reads_production_and_capacity_records_after_database_reopen(tmp_path):
         routing_ops = store.list_routing_operations_for_company(company_id)
         work_ops = store.list_work_order_operations_for_company(company_id)
         downtime = store.list_downtime_events_for_company(company_id)
+        calendars = store.list_work_calendars_for_company(company_id)
+        shifts = store.list_shifts_for_company(company_id)
+        exceptions = store.list_calendar_exceptions_for_company(company_id)
 
     assert len(production) == 5
     assert len(centers) == 4
@@ -40,6 +43,12 @@ def test_reads_production_and_capacity_records_after_database_reopen(tmp_path):
     assert len(routing_ops) == 15
     assert len(work_ops) == 19
     assert len(downtime) == 2
+    assert len(calendars) == 1
+    assert len(shifts) == 5
+    assert len(exceptions) == 1
+    assert calendars[0].timezone == "Europe/Istanbul"
+    assert all(item.work_calendar_id == calendars[0].id for item in shifts)
+    assert exceptions[0].exception_type == "planned_closure"
     assert all(item.company_id == company_id for item in production)
     assert all(item.site_id == centers[0].site_id for item in centers)
     assert any(item.status == "blocked" for item in work_ops)
@@ -82,6 +91,9 @@ def test_readback_apis_return_no_rows_for_another_company_id(tmp_path):
         assert store.list_work_centers_for_company(unknown_company) == ()
         assert store.list_machines_for_company(unknown_company) == ()
         assert store.list_work_order_operations_for_company(unknown_company) == ()
+        assert store.list_work_calendars_for_company(unknown_company) == ()
+        assert store.list_shifts_for_company(unknown_company) == ()
+        assert store.list_calendar_exceptions_for_company(unknown_company) == ()
         assert store.list_materials_for_company(unknown_company) == ()
         assert store.list_material_requirements_for_company(unknown_company) == ()
         assert store.list_inventory_balances_for_company(unknown_company) == ()
