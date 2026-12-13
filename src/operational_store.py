@@ -527,8 +527,13 @@ class OperationalStore:
             ),
         )
 
-    def save_import(self, result: SalesOrderImportResult) -> ImportSaveResult:
-        """Atomically persist a validated import and its row-level provenance."""
+    def save_import(
+        self,
+        result: SalesOrderImportResult,
+        *,
+        resolution_plan: "MasterResolutionPlan",
+    ) -> ImportSaveResult:
+        """Atomically persist a validated import using explicit master choices."""
         self._ensure_open()
         if not isinstance(result, SalesOrderImportResult):
             raise TypeError("result must be a SalesOrderImportResult instance.")
@@ -537,8 +542,20 @@ class OperationalStore:
                 "Only validated sales-order imports can be persisted."
             )
 
+        from master_resolution import (
+            MasterResolutionPlan,
+            build_master_resolution_plan,
+        )
+
+        if not isinstance(resolution_plan, MasterResolutionPlan):
+            raise TypeError("resolution_plan must be a MasterResolutionPlan instance.")
+
         batch = result.import_batch
         company_id = batch.company_id
+        if resolution_plan.company_id != company_id:
+            raise OperationalStoreIntegrityError(
+                "The master-resolution plan must belong to the import company."
+            )
         if not result.sales_orders:
             raise OperationalStoreIntegrityError(
                 "A validated import must contain at least one sales order."
@@ -614,6 +631,61 @@ class OperationalStore:
                         "The selected site must exist and belong to the batch company."
                     )
 
+                # Rebuild the preview inside the write transaction. This rejects
+                # stale plans whose selected records or candidates have changed.
+                current_preview = self.preview_master_resolution(result)
+                validated_plan = build_master_resolution_plan(
+                    current_preview,
+                    (
+                        *resolution_plan.customer_choices,
+                        *resolution_plan.product_choices,
+                    ),
+                )
+
+                customer_choices = {
+                    choice.incoming_id: choice
+                    for choice in validated_plan.customer_choices
+                }
+                product_choices = {
+                    choice.incoming_id: choice
+                    for choice in validated_plan.product_choices
+                }
+                resolved_customer_ids = {
+                    incoming_id: (
+                        choice.existing_id
+                        if choice.action == "link_existing"
+                        else incoming_id
+                    )
+                    for incoming_id, choice in customer_choices.items()
+                }
+                resolved_product_ids = {
+                    incoming_id: (
+                        choice.existing_id
+                        if choice.action == "link_existing"
+                        else incoming_id
+                    )
+                    for incoming_id, choice in product_choices.items()
+                }
+
+                expected_resolutions = {
+                    ("customer", str(customer.id)): {
+                        "incoming_code": customer.external_code,
+                        "resolution_action": customer_choices[customer.id].action,
+                        "resolved_entity_id": str(resolved_customer_ids[customer.id]),
+                    }
+                    for customer in result.customers
+                }
+                expected_resolutions.update(
+                    {
+                        ("product", str(product.id)): {
+                            "incoming_code": product.sku,
+                            "resolution_action": product_choices[product.id].action,
+                            "resolved_entity_id": str(resolved_product_ids[product.id]),
+                        }
+                        for product in result.products
+                    }
+                )
+
                 existing_batch = self._connection.execute(
                     "SELECT * FROM import_batches WHERE id = ?",
                     (str(batch.id),),
@@ -654,6 +726,27 @@ class OperationalStore:
                         raise OperationalStoreError(
                             "Stored duplicate import has incomplete or unexpected source rows."
                         )
+
+                    existing_resolutions = {
+                        (row["entity_type"], row["incoming_entity_id"]): {
+                            "incoming_code": row["incoming_code"],
+                            "resolution_action": row["resolution_action"],
+                            "resolved_entity_id": row["resolved_entity_id"],
+                        }
+                        for row in self._connection.execute(
+                            """
+                            SELECT entity_type, incoming_entity_id, incoming_code,
+                                   resolution_action, resolved_entity_id
+                            FROM import_master_resolutions
+                            WHERE import_batch_id = ?
+                            """,
+                            (str(batch.id),),
+                        ).fetchall()
+                    }
+                    if existing_resolutions != expected_resolutions:
+                        raise OperationalStoreConflictError(
+                            "The duplicate import was previously saved with different master-resolution choices."
+                        )
                     return ImportSaveResult(
                         import_batch_id=batch.id,
                         status="already_imported",
@@ -686,41 +779,88 @@ class OperationalStore:
                 )
 
                 for customer in result.customers:
-                    inserted_customers += self._insert_or_verify(
-                        "customers",
-                        {
-                            "id": str(customer.id),
-                            "company_id": str(customer.company_id),
-                            "external_code": customer.external_code,
-                            "external_code_key": self._key(customer.external_code),
-                            "name": customer.name,
-                            "active": int(customer.active),
-                        },
-                    )
+                    choice = customer_choices[customer.id]
+                    resolved_id = resolved_customer_ids[customer.id]
+                    if choice.action == "create_new":
+                        inserted_customers += self._insert_or_verify(
+                            "customers",
+                            {
+                                "id": str(customer.id),
+                                "company_id": str(customer.company_id),
+                                "external_code": customer.external_code,
+                                "external_code_key": self._key(customer.external_code),
+                                "name": customer.name,
+                                "active": int(customer.active),
+                            },
+                        )
+                    else:
+                        existing = self._connection.execute(
+                            """
+                            SELECT id FROM customers
+                            WHERE id = ? AND company_id = ?
+                            """,
+                            (str(resolved_id), str(company_id)),
+                        ).fetchone()
+                        if existing is None:
+                            raise OperationalStoreIntegrityError(
+                                "The selected existing customer no longer belongs to the import company."
+                            )
+                        self._save_customer_alias(
+                            company_id=company_id,
+                            customer_id=resolved_id,
+                            code=customer.external_code,
+                            source_system_id=batch.source_system_id,
+                            import_batch_id=batch.id,
+                            created_at=batch.imported_at,
+                        )
 
                 for product in result.products:
-                    inserted_products += self._insert_or_verify(
-                        "products",
-                        {
-                            "id": str(product.id),
-                            "company_id": str(product.company_id),
-                            "sku": product.sku,
-                            "sku_key": self._key(product.sku),
-                            "name": product.name,
-                            "product_type": product.product_type,
-                            "base_uom": product.base_uom,
-                            "active": int(product.active),
-                        },
-                    )
+                    choice = product_choices[product.id]
+                    resolved_id = resolved_product_ids[product.id]
+                    if choice.action == "create_new":
+                        inserted_products += self._insert_or_verify(
+                            "products",
+                            {
+                                "id": str(product.id),
+                                "company_id": str(product.company_id),
+                                "sku": product.sku,
+                                "sku_key": self._key(product.sku),
+                                "name": product.name,
+                                "product_type": product.product_type,
+                                "base_uom": product.base_uom,
+                                "active": int(product.active),
+                            },
+                        )
+                    else:
+                        existing = self._connection.execute(
+                            """
+                            SELECT id FROM products
+                            WHERE id = ? AND company_id = ?
+                            """,
+                            (str(resolved_id), str(company_id)),
+                        ).fetchone()
+                        if existing is None:
+                            raise OperationalStoreIntegrityError(
+                                "The selected existing product no longer belongs to the import company."
+                            )
+                        self._save_product_alias(
+                            company_id=company_id,
+                            product_id=resolved_id,
+                            sku=product.sku,
+                            source_system_id=batch.source_system_id,
+                            import_batch_id=batch.id,
+                            created_at=batch.imported_at,
+                        )
 
                 for order in result.sales_orders:
+                    resolved_customer_id = resolved_customer_ids[order.customer_id]
                     inserted_orders += self._insert_or_verify(
                         "sales_orders",
                         {
                             "id": str(order.id),
                             "company_id": str(order.company_id),
                             "site_id": str(order.site_id),
-                            "customer_id": str(order.customer_id),
+                            "customer_id": str(resolved_customer_id),
                             "order_number": order.order_number,
                             "order_number_key": self._key(order.order_number),
                             "order_date": order.order_date.isoformat(),
@@ -733,13 +873,14 @@ class OperationalStore:
                     )
 
                 for line in result.sales_order_lines:
+                    resolved_product_id = resolved_product_ids[line.product_id]
                     inserted_lines += self._insert_or_verify(
                         "sales_order_lines",
                         {
                             "id": str(line.id),
                             "sales_order_id": str(line.sales_order_id),
                             "line_number": line.line_number,
-                            "product_id": str(line.product_id),
+                            "product_id": str(resolved_product_id),
                             "ordered_qty": str(line.ordered_qty),
                             "uom": line.uom,
                             "unit_price": (
@@ -760,6 +901,24 @@ class OperationalStore:
                             "sheet_name": record.sheet_name,
                             "source_record_key": record.source_record_key,
                         },
+                    )
+
+                for (entity_type, incoming_entity_id), decision in expected_resolutions.items():
+                    self._connection.execute(
+                        """
+                        INSERT INTO import_master_resolutions (
+                            import_batch_id, entity_type, incoming_entity_id,
+                            incoming_code, resolution_action, resolved_entity_id
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            str(batch.id),
+                            entity_type,
+                            incoming_entity_id,
+                            decision["incoming_code"],
+                            decision["resolution_action"],
+                            decision["resolved_entity_id"],
+                        ),
                     )
 
                 return ImportSaveResult(
