@@ -739,8 +739,8 @@ def analyze_capacity(
                     f"planned load minutes against {available_capacity.quantize(Decimal('0.01'))} "
                     "available capacity minutes. Future-dated work follows its "
                     "planned shift window; overdue open work is spread across effective "
-                    "shifts in the analysis horizon as a backlog estimate. This is not "
-                    "a finite reschedule or confirmed bottleneck."
+                    "shifts in the analysis horizon as a backlog estimate. This is "
+                    "not a confirmed bottleneck or a finite reschedule."
                 )
                 if basis == "labor_hours":
                     explanation += (
