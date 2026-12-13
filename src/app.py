@@ -1,5 +1,5 @@
 from action_queue import build_action_queue
-from data_loader import load_orders
+from data_loader import OrderDataValidationError, load_orders
 from decision_engine import calculate_decision
 from delivery_engine import calculate_days_until_delivery
 from operations_metrics import (
@@ -24,7 +24,13 @@ def describe_delivery_timing(order) -> str:
     return f"Days Until Delivery: {days}"
 
 
-orders = load_orders()
+try:
+    orders = load_orders()
+except OrderDataValidationError as error:
+    print("ORDER DATA VALIDATION FAILED")
+    print(error)
+    raise SystemExit(1)
+
 
 (
     immediate_actions,
