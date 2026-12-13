@@ -36,6 +36,16 @@ class OperationalStoreConflictError(OperationalStoreError):
 
 
 @dataclass(frozen=True)
+class ImportMasterResolution:
+    import_batch_id: UUID
+    entity_type: str
+    incoming_entity_id: UUID
+    incoming_code: str
+    resolution_action: str
+    resolved_entity_id: UUID
+
+
+@dataclass(frozen=True)
 class ImportSaveResult:
     import_batch_id: UUID
     status: str
@@ -951,6 +961,44 @@ class OperationalStore:
                 f"Unable to persist sales-order import: {exc}"
             ) from exc
 
+    def list_master_resolutions_for_batch(
+        self,
+        import_batch_id: UUID,
+        *,
+        company_id: UUID,
+    ) -> tuple[ImportMasterResolution, ...]:
+        """Read the saved customer/product decisions for one company's import."""
+        self._ensure_open()
+        try:
+            rows = self._connection.execute(
+                """
+                SELECT resolution.import_batch_id, resolution.entity_type,
+                       resolution.incoming_entity_id, resolution.incoming_code,
+                       resolution.resolution_action, resolution.resolved_entity_id
+                FROM import_master_resolutions AS resolution
+                JOIN import_batches AS batch
+                    ON batch.id = resolution.import_batch_id
+                WHERE resolution.import_batch_id = ? AND batch.company_id = ?
+                ORDER BY resolution.entity_type, resolution.incoming_code
+                """,
+                (str(import_batch_id), str(company_id)),
+            ).fetchall()
+            return tuple(
+                ImportMasterResolution(
+                    import_batch_id=UUID(row["import_batch_id"]),
+                    entity_type=row["entity_type"],
+                    incoming_entity_id=UUID(row["incoming_entity_id"]),
+                    incoming_code=row["incoming_code"],
+                    resolution_action=row["resolution_action"],
+                    resolved_entity_id=UUID(row["resolved_entity_id"]),
+                )
+                for row in rows
+            )
+        except (sqlite3.Error, ValueError) as exc:
+            raise OperationalStoreError(
+                f"Unable to list import master resolutions: {exc}"
+            ) from exc
+
     def list_customers_for_company(
         self,
         company_id: UUID,
@@ -1173,6 +1221,7 @@ class OperationalStoreIntegrityError(OperationalStoreError):
 
 
 __all__ = [
+    "ImportMasterResolution",
     "ImportSaveResult",
     "OperationalStore",
     "OperationalStoreConflictError",
