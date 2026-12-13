@@ -2,8 +2,8 @@ from order_model import Order
 
 
 def evaluate_early_warning(order: Order) -> str:
-
-    if order.status.strip().lower() == "completed":
+    """Compare the estimated completion date with the required delivery date."""
+    if order.is_completed:
         return "COMPLETED"
 
     estimated_date = order.estimated_completion_date
