@@ -224,7 +224,7 @@ Do not build every entity at once. Implement the model in verified slices while 
 
 The existing src/order_model.py and CSV loader are part of the first working prototype. Do not replace or rename them as part of the first domain-model commit.
 
-Introduce the new canonical model alongside the existing code. Add adapters and migrate one analysis slice at a time. Keep the original order-to-delivery tests green throughout the transition; add domain-model tests before connecting the new model to the reporting engine. The user confirmed 337 passing tests after the initial master-resolution preview. The current apply-and-alias integration adds five tests; local verification is pending, with 342 tests expected.
+Introduce the new canonical model alongside the existing code. Add adapters and migrate one analysis slice at a time. Keep the original order-to-delivery tests green throughout the transition; add domain-model tests before connecting the new model to the reporting engine. The user confirmed 337 passing tests after the initial master-resolution preview. The current apply-and-alias integration adds five tests; local verification is pending, with 343 tests expected.
 
 ## 9. Current implementation status
 
@@ -240,7 +240,7 @@ The repository retains the original single-order CSV loader, rule-based delivery
 - GoodsReceipt and GoodsReceiptLine for partial supplier deliveries.
 - SourceSystem, MappingProfile, ImportBatch and SourceRecord for source lineage.
 
-The user confirmed 337 tests passed after the preview and explicit choice-plan layer. Applying approved resolutions, persisting aliases, recording resolution audit rows and migrating schema version 1 to version 2 have since been implemented, with five new tests; local verification is pending. The expected suite total is 342 tests.
+The user confirmed 337 tests passed after the preview and explicit choice-plan layer. Applying approved resolutions, persisting aliases, recording resolution audit rows and migrating schema version 1 to version 2 have since been implemented, with six new tests; local verification is pending. The expected suite total is 342 tests.
 
 Implemented alongside the canonical models: structural inspection of CSV, TSV and multi-sheet XLSX files; deterministic English/Turkish column-mapping suggestions; per-worksheet mapping previews; explicit confirmation validation; local SQLite persistence for confirmed mapping profiles; full selected-worksheet row reading with selected-header delimiter detection and Excel sheet/date handling; a first sales-order import adapter; and a local SQLite operational store for Company, Site, Customer, Product, SalesOrder, SalesOrderLine, ImportBatch and SourceRecord. The operational store enforces the first company/site relationships, saves each validated import transactionally, recognizes exact repeat imports and refuses silent overwrites when existing canonical values change. Confirmed master-resolution plans are applied to customer/product foreign keys, company-scoped alternate codes/SKUs are stored and reused for future match previews, and import-level decisions are retained for audit. Still not implemented: user-facing mapping/import/review UI, a separately approved workflow for changing canonical master details, direct source-row-to-canonical-record links, a synthetic end-to-end factory dataset, production-flow/capacity/material intelligence engines, manager-facing application and production-grade access/security controls.
 
