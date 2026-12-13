@@ -25,7 +25,15 @@ class MasterMatchCandidate:
 
     @property
     def has_code_match(self) -> bool:
-        return any(reason in {"external_code_match", "sku_match"} for reason in self.match_reasons)
+        return any(
+            reason in {
+                "external_code_match",
+                "external_code_alias_match",
+                "sku_match",
+                "sku_alias_match",
+            }
+            for reason in self.match_reasons
+        )
 
 
 @dataclass(frozen=True)
@@ -115,7 +123,15 @@ def _candidate(
 ) -> MasterMatchCandidate:
     ordered_reasons = tuple(
         reason
-        for reason in ("external_code_match", "sku_match", "name_match", "product_identity_match", "name_conflict")
+        for reason in (
+            "external_code_match",
+            "external_code_alias_match",
+            "sku_match",
+            "sku_alias_match",
+            "name_match",
+            "product_identity_match",
+            "name_conflict",
+        )
         if reason in reasons
     )
     return MasterMatchCandidate(
@@ -129,6 +145,7 @@ def _candidate(
 def _build_customer_item(
     incoming: Customer,
     existing_customers: tuple[Customer, ...],
+    customer_aliases: dict[UUID, tuple[str, ...]],
 ) -> MasterResolutionItem:
     candidates: dict[UUID, set[str]] = {}
     incoming_code = _normalize(incoming.external_code)
@@ -137,9 +154,17 @@ def _build_customer_item(
     for existing in existing_customers:
         reasons: set[str] = set()
         code_match = _normalize(existing.external_code) == incoming_code
+        alias_match = any(
+            _normalize(alias) == incoming_code
+            for alias in customer_aliases.get(existing.id, ())
+        )
         name_match = _normalize(existing.name) == incoming_name
         if code_match:
             reasons.add("external_code_match")
+            if not name_match:
+                reasons.add("name_conflict")
+        elif alias_match:
+            reasons.add("external_code_alias_match")
             if not name_match:
                 reasons.add("name_conflict")
         if name_match:
@@ -150,7 +175,9 @@ def _build_customer_item(
     ranked = sorted(
         existing_customers,
         key=lambda entity: (
-            0 if "external_code_match" in candidates.get(entity.id, set()) else 1,
+            0 if candidates.get(entity.id, set()) & {
+                "external_code_match", "external_code_alias_match"
+            } else 1,
             _normalize(entity.external_code),
             str(entity.id),
         ),
@@ -177,6 +204,7 @@ def _build_customer_item(
 def _build_product_item(
     incoming: Product,
     existing_products: tuple[Product, ...],
+    product_aliases: dict[UUID, tuple[str, ...]],
 ) -> MasterResolutionItem:
     candidates: dict[UUID, set[str]] = {}
     incoming_sku = _normalize(incoming.sku)
@@ -189,6 +217,10 @@ def _build_product_item(
     for existing in existing_products:
         reasons: set[str] = set()
         sku_match = _normalize(existing.sku) == incoming_sku
+        alias_match = any(
+            _normalize(alias) == incoming_sku
+            for alias in product_aliases.get(existing.id, ())
+        )
         existing_identity = (
             _normalize(existing.name),
             _normalize(existing.product_type),
@@ -200,6 +232,10 @@ def _build_product_item(
             reasons.add("sku_match")
             if not identity_match:
                 reasons.add("name_conflict")
+        elif alias_match:
+            reasons.add("sku_alias_match")
+            if not identity_match:
+                reasons.add("name_conflict")
         if identity_match:
             reasons.add("product_identity_match")
         if reasons:
@@ -208,7 +244,9 @@ def _build_product_item(
     ranked = sorted(
         existing_products,
         key=lambda entity: (
-            0 if "sku_match" in candidates.get(entity.id, set()) else 1,
+            0 if candidates.get(entity.id, set()) & {
+                "sku_match", "sku_alias_match"
+            } else 1,
             _normalize(entity.sku),
             str(entity.id),
         ),
@@ -237,6 +275,8 @@ def build_master_resolution_preview(
     *,
     existing_customers: tuple[Customer, ...],
     existing_products: tuple[Product, ...],
+    customer_aliases: dict[UUID, tuple[str, ...]] | None = None,
+    product_aliases: dict[UUID, tuple[str, ...]] | None = None,
 ) -> MasterResolutionPreview:
     """Compare imported masters with one company's persisted master records.
 
@@ -280,12 +320,15 @@ def build_master_resolution_preview(
     if any(item.company_id != company_id for item in import_result.products):
         raise MasterResolutionError("Imported products must belong to the import company.")
 
+    customer_aliases = customer_aliases or {}
+    product_aliases = product_aliases or {}
+
     customer_items = tuple(
-        _build_customer_item(incoming, existing_customers)
+        _build_customer_item(incoming, existing_customers, customer_aliases)
         for incoming in import_result.customers
     )
     product_items = tuple(
-        _build_product_item(incoming, existing_products)
+        _build_product_item(incoming, existing_products, product_aliases)
         for incoming in import_result.products
     )
     return MasterResolutionPreview(
