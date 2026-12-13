@@ -10,7 +10,10 @@ def calculate_total_orders(orders: list[Order]) -> int:
     return len(orders)
 
 
-def calculate_no_risk(orders: list[Order], today: date | None = None) -> int:
+def calculate_confirmed_on_track_orders(
+    orders: list[Order],
+    today: date | None = None,
+) -> int:
     """Count active orders confirmed as on track; exclude completed and unknown orders."""
     return sum(1 for order in orders if is_order_on_track(order, today))
 
