@@ -1,118 +1,77 @@
 from datetime import date, timedelta
 
-from order_model import Order
 from decision_engine import calculate_decision
+from order_model import Order
 
 
-def test_high_priority_is_immediate_action():
-    order = Order(
+def make_order(delivery_date, status="In Progress", estimated_date=None):
+    return Order(
         order_id="TEST-001",
         customer="Test Customer",
         product="Test Product",
         quantity=10,
-        delivery_date=date.today() - timedelta(days=7),
-        status="In Progress"
+        delivery_date=delivery_date,
+        status=status,
+        estimated_completion_date=estimated_date,
     )
-    assert calculate_decision(order) == "Immediate Action"
+
+
+def test_high_priority_is_immediate_action():
+    today = date(2026, 12, 13)
+    order = make_order(today - timedelta(days=7))
+    assert calculate_decision(order, today=today) == "Immediate Action"
 
 
 def test_medium_priority_is_review():
-    order = Order(
-        order_id="TEST-002",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today() - timedelta(days=3),
-        status="In Progress"
-    )
-    assert calculate_decision(order) == "Review"
+    today = date(2026, 12, 13)
+    order = make_order(today - timedelta(days=3))
+    assert calculate_decision(order, today=today) == "Review"
 
 
 def test_completed_order_is_no_action_required():
-    order = Order(
-        order_id="TEST-003",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today(),
-        status="Completed"
+    today = date(2026, 12, 13)
+    order = make_order(today, status="Completed")
+    assert calculate_decision(order, today=today) == "No Action Required"
+
+
+def test_completed_status_is_case_and_space_insensitive():
+    today = date(2026, 12, 13)
+    order = make_order(today, status=" completed ")
+    assert calculate_decision(order, today=today) == "No Action Required"
+
+
+def test_six_days_late_is_review():
+    today = date(2026, 12, 13)
+    order = make_order(today - timedelta(days=6))
+    assert calculate_decision(order, today=today) == "Review"
+
+
+def test_low_priority_is_monitor_when_on_track():
+    today = date(2026, 12, 13)
+    order = make_order(
+        today + timedelta(days=5),
+        estimated_date=today + timedelta(days=3),
     )
-    assert calculate_decision(order) == "No Action Required"
-
-
-def test_medium_priority_is_review_for_six_days_late():
-    order = Order(
-        order_id="TEST-004",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today() - timedelta(days=6),
-        status="In Progress"
-    )
-    assert calculate_decision(order) == "Review"
-
-
-def test_low_priority_is_monitor():
-    order = Order(
-        order_id="TEST-005",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=10,
-        delivery_date=date.today() + timedelta(days=5),
-        status="In Progress"
-    )
-    assert calculate_decision(order) == "Monitor"
+    assert calculate_decision(order, today=today) == "Monitor"
 
 
 def test_predicted_delay_triggers_immediate_action():
-    order = Order(
-        order_id="TEST-101",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=100,
-        delivery_date=date.today() + timedelta(days=5),
-        status="In Progress",
-        estimated_completion_date=date.today() + timedelta(days=8),
+    today = date(2026, 12, 13)
+    order = make_order(
+        today + timedelta(days=5),
+        estimated_date=today + timedelta(days=8),
     )
-    assert calculate_decision(order) == "Immediate Action"
+    assert calculate_decision(order, today=today) == "Immediate Action"
 
 
 def test_zero_buffer_triggers_review():
-    delivery = date.today() + timedelta(days=5)
-
-    order = Order(
-        order_id="TEST-102",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=100,
-        delivery_date=delivery,
-        status="In Progress",
-        estimated_completion_date=delivery,
-    )
-    assert calculate_decision(order) == "Review"
+    today = date(2026, 12, 13)
+    delivery = today + timedelta(days=5)
+    order = make_order(delivery, estimated_date=delivery)
+    assert calculate_decision(order, today=today) == "Review"
 
 
-def test_on_track_order_is_monitored():
-    order = Order(
-        order_id="TEST-103",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=100,
-        delivery_date=date.today() + timedelta(days=5),
-        status="In Progress",
-        estimated_completion_date=date.today() + timedelta(days=3),
-    )
-    assert calculate_decision(order) == "Monitor"
-
-
-def test_missing_estimate_is_monitored():
-    order = Order(
-        order_id="TEST-104",
-        customer="Test Customer",
-        product="Test Product",
-        quantity=100,
-        delivery_date=date.today() + timedelta(days=5),
-        status="In Progress",
-        estimated_completion_date=None,
-    )
-    assert calculate_decision(order) == "Monitor"
+def test_missing_estimate_requires_data_check():
+    today = date(2026, 12, 13)
+    order = make_order(today + timedelta(days=5), estimated_date=None)
+    assert calculate_decision(order, today=today) == "Data Check Required"
