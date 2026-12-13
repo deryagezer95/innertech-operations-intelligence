@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
 from domain_models import (
+    CalendarException,
     DowntimeEvent,
     GoodsReceipt,
     GoodsReceiptLine,
@@ -21,13 +23,16 @@ from domain_models import (
     RoutingOperation,
     SalesOrder,
     SalesOrderLine,
+    Shift,
     Supplier,
+    WorkCalendar,
     WorkCenter,
     WorkOrderOperation,
 )
 
 Severity = Literal["high", "medium", "low"]
 MaterialStatus = Literal["shortage", "covered", "insufficient_data"]
+CapacityStatus = Literal["overloaded", "within_capacity", "no_scheduled_capacity", "insufficient_data"]
 
 _COMPLETED_STATUSES = {"complete", "completed", "closed", "done"}
 _BLOCKED_STATUSES = {"blocked", "on_hold", "hold", "waiting_material", "waiting_machine"}
@@ -48,6 +53,9 @@ class FactoryAnalysisInput:
     routing_operations: tuple[RoutingOperation, ...]
     work_centers: tuple[WorkCenter, ...]
     machines: tuple[Machine, ...]
+    work_calendars: tuple[WorkCalendar, ...]
+    shifts: tuple[Shift, ...]
+    calendar_exceptions: tuple[CalendarException, ...]
     downtime_events: tuple[DowntimeEvent, ...]
     materials: tuple[Material, ...]
     material_requirements: tuple[MaterialRequirement, ...]
@@ -118,11 +126,32 @@ class AnalysisCoverageWarning:
 
 
 @dataclass(frozen=True)
+class CapacityDayFinding:
+    day: date
+    work_center_id: UUID
+    work_center_code: str
+    work_center_name: str
+    capacity_uom: str
+    status: CapacityStatus
+    active_machine_count: int
+    scheduled_minutes: Decimal | None
+    closure_minutes: Decimal | None
+    downtime_minutes: Decimal | None
+    available_minutes: Decimal | None
+    planned_load_minutes: Decimal
+    utilization_percent: Decimal | None
+    evidence_operation_ids: tuple[UUID, ...]
+    evidence_downtime_ids: tuple[UUID, ...]
+    explanation: str
+
+
+@dataclass(frozen=True)
 class FactoryAnalysisReport:
     company_id: UUID
     reference_date: date
     production_findings: tuple[ProductionFlowFinding, ...]
     material_findings: tuple[MaterialAvailabilityFinding, ...]
+    capacity_findings: tuple[CapacityDayFinding, ...]
     coverage_warnings: tuple[AnalysisCoverageWarning, ...]
 
     @property
@@ -168,6 +197,9 @@ def load_factory_analysis_input(
         "list_routing_operations_for_company",
         "list_work_centers_for_company",
         "list_machines_for_company",
+        "list_work_calendars_for_company",
+        "list_shifts_for_company",
+        "list_calendar_exceptions_for_company",
         "list_downtime_events_for_company",
         "list_materials_for_company",
         "list_material_requirements_for_company",
@@ -196,6 +228,9 @@ def load_factory_analysis_input(
         routing_operations=store.list_routing_operations_for_company(company_id),
         work_centers=store.list_work_centers_for_company(company_id),
         machines=store.list_machines_for_company(company_id),
+        work_calendars=store.list_work_calendars_for_company(company_id),
+        shifts=store.list_shifts_for_company(company_id),
+        calendar_exceptions=store.list_calendar_exceptions_for_company(company_id),
         downtime_events=store.list_downtime_events_for_company(company_id),
         materials=store.list_materials_for_company(company_id),
         material_requirements=store.list_material_requirements_for_company(company_id),
