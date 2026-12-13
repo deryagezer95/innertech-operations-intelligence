@@ -430,7 +430,7 @@ def analyze_capacity(
                 entity_id=center.id,
             )
         )
-        if basis == "machine_hours" and any(
+        if center.capacity_uom.strip().casefold() == "machine_hours" and any(
             operation.work_center_id == center.id and operation.machine_id is not None
             for operation in data.work_order_operations
         ):
