@@ -166,3 +166,36 @@ def test_empty_csv_records_are_rejected(tmp_path):
 
     with pytest.raises(OrderDataValidationError, match="contains no order records"):
         load_orders(path)
+
+def test_reports_multiple_errors_in_same_row(tmp_path):
+    path = write_csv(
+        tmp_path,
+        HEADER + "ORD-013,ABC Plastik,Ürün X,wrong,not-a-date,New,\n",
+    )
+
+    with pytest.raises(OrderDataValidationError) as exc_info:
+        load_orders(path)
+
+    message = str(exc_info.value)
+    assert "quantity' must be a whole number" in message
+    assert "delivery_date' must be a valid ISO date" in message
+
+
+def test_extra_values_in_row_are_rejected(tmp_path):
+    path = write_csv(
+        tmp_path,
+        HEADER + "ORD-014,ABC Plastik,Ürün X,10,2026-12-20,New,,EXTRA\n",
+    )
+
+    with pytest.raises(OrderDataValidationError, match="more values than the header defines"):
+        load_orders(path)
+
+
+def test_malformed_csv_is_reported_clearly(tmp_path):
+    path = write_csv(
+        tmp_path,
+        HEADER + '"ORD-015,ABC Plastik,Ürün X,10,2026-12-20,New,2026-12-18\n',
+    )
+
+    with pytest.raises(OrderDataValidationError, match="CSV format error"):
+        load_orders(path)
