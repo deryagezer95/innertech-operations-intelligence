@@ -27,6 +27,13 @@ from domain_models import (
     BillOfMaterial,
     BillOfMaterialLine,
     MaterialRequirement,
+    InventoryLocation,
+    InventoryBalance,
+    Supplier,
+    PurchaseOrder,
+    PurchaseOrderLine,
+    GoodsReceipt,
+    GoodsReceiptLine,
 )
 
 
@@ -905,4 +912,228 @@ def test_material_requirement_rejects_naive_required_timestamp():
             Decimal("0"),
             "piece",
             datetime(2026, 12, 15, 7),
+        )
+
+
+def test_inventory_location_belongs_to_site():
+    location = InventoryLocation(
+        site_id=UUID(int=801),
+        code="RAW-MAT",
+        name="Raw Materials Warehouse",
+    )
+
+    assert isinstance(location.id, UUID)
+    assert location.site_id == UUID(int=801)
+    assert location.code == "RAW-MAT"
+
+
+def test_inventory_location_rejects_blank_name():
+    with pytest.raises(ValueError, match="name"):
+        InventoryLocation(UUID(int=801), "RAW-MAT", " ")
+
+
+def test_inventory_balance_calculates_available_quantity():
+    balance = InventoryBalance(
+        material_id=UUID(int=802),
+        inventory_location_id=UUID(int=803),
+        on_hand_qty=Decimal("150.5"),
+        reserved_qty=Decimal("35.25"),
+        uom="kg",
+        as_of_at=datetime(2026, 12, 14, 8, tzinfo=timezone.utc),
+    )
+
+    assert balance.available_qty == Decimal("115.25")
+
+
+def test_inventory_balance_allows_zero_reservations():
+    balance = InventoryBalance(
+        UUID(int=802),
+        UUID(int=803),
+        Decimal("20"),
+        Decimal("0"),
+        "piece",
+        datetime(2026, 12, 14, 8, tzinfo=timezone.utc),
+    )
+
+    assert balance.available_qty == Decimal("20")
+
+
+def test_inventory_balance_rejects_negative_on_hand_quantity():
+    with pytest.raises(ValueError, match="on_hand_qty cannot be negative"):
+        InventoryBalance(
+            UUID(int=802),
+            UUID(int=803),
+            Decimal("-1"),
+            Decimal("0"),
+            "kg",
+            datetime(2026, 12, 14, 8, tzinfo=timezone.utc),
+        )
+
+
+def test_inventory_balance_rejects_reserved_quantity_above_on_hand():
+    with pytest.raises(ValueError, match="reserved_qty cannot exceed"):
+        InventoryBalance(
+            UUID(int=802),
+            UUID(int=803),
+            Decimal("10"),
+            Decimal("11"),
+            "kg",
+            datetime(2026, 12, 14, 8, tzinfo=timezone.utc),
+        )
+
+
+def test_inventory_balance_requires_timezone_aware_snapshot_time():
+    with pytest.raises(ValueError, match="as_of_at must include timezone"):
+        InventoryBalance(
+            UUID(int=802),
+            UUID(int=803),
+            Decimal("10"),
+            Decimal("2"),
+            "kg",
+            datetime(2026, 12, 14, 8),
+        )
+
+
+def test_supplier_stores_company_scoped_identity():
+    supplier = Supplier(UUID(int=804), "SUP-001", "Steel Supplier")
+
+    assert isinstance(supplier.id, UUID)
+    assert supplier.company_id == UUID(int=804)
+    assert supplier.active is True
+
+
+def test_supplier_rejects_blank_supplier_code():
+    with pytest.raises(ValueError, match="supplier_code"):
+        Supplier(UUID(int=804), " ", "Supplier")
+
+
+def test_supplier_rejects_blank_name():
+    with pytest.raises(ValueError, match="name"):
+        Supplier(UUID(int=804), "SUP-001", " ")
+
+
+def test_purchase_order_records_supplier_site_and_currency():
+    purchase_order = PurchaseOrder(
+        company_id=UUID(int=805),
+        site_id=UUID(int=806),
+        supplier_id=UUID(int=804),
+        po_number="PO-2026-001",
+        order_date=date(2026, 12, 10),
+        status="open",
+        currency="EUR",
+    )
+
+    assert isinstance(purchase_order.id, UUID)
+    assert purchase_order.supplier_id == UUID(int=804)
+    assert purchase_order.currency == "EUR"
+
+
+def test_purchase_order_rejects_invalid_currency():
+    with pytest.raises(ValueError, match="3-letter uppercase"):
+        PurchaseOrder(
+            UUID(int=805),
+            UUID(int=806),
+            UUID(int=804),
+            "PO-001",
+            date(2026, 12, 10),
+            "open",
+            "eur",
+        )
+
+
+def test_purchase_order_rejects_blank_number():
+    with pytest.raises(ValueError, match="po_number"):
+        PurchaseOrder(
+            UUID(int=805),
+            UUID(int=806),
+            UUID(int=804),
+            " ",
+            date(2026, 12, 10),
+            "open",
+            "TRY",
+        )
+
+
+def test_purchase_order_line_supports_fractional_order_quantity():
+    line = PurchaseOrderLine(
+        purchase_order_id=UUID(int=807),
+        line_number=1,
+        material_id=UUID(int=802),
+        ordered_qty=Decimal("250.75"),
+        uom="kg",
+        promised_date=date(2026, 12, 20),
+    )
+
+    assert isinstance(line.id, UUID)
+    assert line.ordered_qty == Decimal("250.75")
+    assert line.promised_date == date(2026, 12, 20)
+
+
+def test_purchase_order_line_rejects_zero_quantity():
+    with pytest.raises(ValueError, match="greater than zero"):
+        PurchaseOrderLine(
+            UUID(int=807), 1, UUID(int=802), Decimal("0"), "kg"
+        )
+
+
+def test_purchase_order_line_rejects_invalid_line_number():
+    with pytest.raises(ValueError, match="line_number must be greater than zero"):
+        PurchaseOrderLine(
+            UUID(int=807), 0, UUID(int=802), Decimal("10"), "kg"
+        )
+
+
+def test_goods_receipt_records_timezone_aware_receipt():
+    receipt = GoodsReceipt(
+        purchase_order_id=UUID(int=807),
+        received_at=datetime(2026, 12, 19, 10, tzinfo=timezone.utc),
+        supplier_document_number="DELIVERY-556",
+    )
+
+    assert isinstance(receipt.id, UUID)
+    assert receipt.purchase_order_id == UUID(int=807)
+    assert receipt.supplier_document_number == "DELIVERY-556"
+
+
+def test_goods_receipt_rejects_naive_receipt_timestamp():
+    with pytest.raises(ValueError, match="received_at must include timezone"):
+        GoodsReceipt(
+            UUID(int=807),
+            datetime(2026, 12, 19, 10),
+        )
+
+
+def test_goods_receipt_line_records_partial_delivery():
+    receipt_line = GoodsReceiptLine(
+        goods_receipt_id=UUID(int=808),
+        purchase_order_line_id=UUID(int=809),
+        inventory_location_id=UUID(int=803),
+        received_qty=Decimal("75.5"),
+        uom="kg",
+    )
+
+    assert isinstance(receipt_line.id, UUID)
+    assert receipt_line.received_qty == Decimal("75.5")
+    assert receipt_line.inventory_location_id == UUID(int=803)
+
+
+def test_goods_receipt_line_rejects_zero_received_quantity():
+    with pytest.raises(ValueError, match="greater than zero"):
+        GoodsReceiptLine(
+            UUID(int=808),
+            UUID(int=809),
+            UUID(int=803),
+            Decimal("0"),
+            "kg",
+        )
+
+
+def test_goods_receipt_line_rejects_blank_unit():
+    with pytest.raises(ValueError, match="uom"):
+        GoodsReceiptLine(
+            UUID(int=808),
+            UUID(int=809),
+            UUID(int=803),
+            Decimal("10"),
+            " ",
         )
