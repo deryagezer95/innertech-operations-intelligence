@@ -153,7 +153,15 @@ with OperationalStore("data/innertech.db") as store:
 
 The import transaction writes customer and product masters, sales-order headers and lines, the import batch, and source-row provenance together. Company/site ownership and record relationships are checked before commit. Exact repeat imports return `already_imported`; unchanged canonical records arriving in a different source file are reused while the new import provenance is retained. If an existing customer, product, order or line has changed values, the import is rejected and the transaction is rolled back rather than silently overwriting stored data.
 
-The mapping-profile and operational stores can use the same SQLite file. This remains a local development persistence layer, not a multi-user or production database service. Interactive master-data matching, explicit change review and update workflows are still pending.
+The mapping-profile and operational stores can use the same SQLite file. This remains a local development persistence layer, not a multi-user or production database service. Applying explicit master-resolution choices to imports, external-code/SKU alias persistence, change-review/update workflows and a user-facing review screen are still pending.
+
+## Customer and product master review (development module)
+
+The `master_resolution.py` module compares a validated import with the company's persisted customer and product masters. `OperationalStore.preview_master_resolution(import_result)` builds a read-only preview. It suggests candidates only from exact normalized customer-code/name matches, exact product-SKU matches, or an exact normalized product name/type/base-unit identity. It does not use fuzzy matching and never accepts a suggestion automatically.
+
+Each imported master requires an explicit `MasterResolutionChoice`: link to one of the candidates or create a new master when no exact code/SKU conflict exists. `build_master_resolution_plan` validates that every incoming customer and product has exactly one valid choice. A suggested candidate ID is only a display hint, not an accepted decision.
+
+This is the review and decision-validation layer only. The validated plan is not yet applied by `OperationalStore.save_import`; alias persistence, linking order/line foreign keys to selected existing masters, and an end-user review screen remain future work. Until that integration is complete, use the current importer/store flow only when the incoming master codes are already consistent with persisted records.
 
 ## Generate demonstration data
 
