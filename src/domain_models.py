@@ -171,3 +171,34 @@ class ProductionOrderDemand:
     def __post_init__(self) -> None:
         _require_positive(self.allocated_qty, "allocated_qty")
         _require_text(self.uom, "uom")
+
+
+@dataclass(frozen=True)
+class WorkCenter:
+    site_id: UUID
+    code: str
+    name: str
+    capacity_uom: str
+    active: bool = True
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.code, "code")
+        _require_text(self.name, "name")
+        _require_text(self.capacity_uom, "capacity_uom")
+
+
+@dataclass(frozen=True)
+class Machine:
+    site_id: UUID
+    work_center_id: UUID
+    code: str
+    name: str
+    machine_type: str
+    active: bool = True
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.code, "code")
+        _require_text(self.name, "name")
+        _require_text(self.machine_type, "machine_type")
