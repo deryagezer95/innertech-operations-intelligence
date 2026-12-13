@@ -76,6 +76,24 @@ Run the test suite:
 python -m pytest -v
 ```
 
+## Source file inspection (development module)
+
+The standalone source inspector can preview the structure of:
+
+- CSV files (UTF-8, including UTF-8 BOM; common delimiters are detected).
+- TSV files.
+- Excel workbooks (.xlsx), including multiple worksheets and hidden-sheet indicators.
+
+It reports worksheet names, a candidate header row, column names, a small row preview and structural warnings such as blank or duplicate headers. The first non-empty row is only a candidate: a future onboarding workflow must let the user confirm or select the correct header row.
+
+This module currently inspects files only. It does not import business records, save mapping profiles, write to a database or connect to the command-line reporting workflow.
+
+Install the Excel reader dependency:
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
 ## Generate demonstration data
 
 A generator creates ten example orders covering completed, overdue, forecast-risk, low-buffer, on-track and missing-estimate scenarios.
@@ -140,4 +158,4 @@ The market-positioning hypothesis, founder-led business risks, adoption-friction
 
 ## Canonical manufacturing data model
 
-The v1 target entities, relationships, units, time rules, data lineage, validation rules and incremental implementation slices are documented in [Canonical Manufacturing Data Model](docs/domain-model-v1.md). The model is an architecture specification and is not yet implemented in the application.
+The v1 entities, relationships, units, time rules, data lineage, validation rules and incremental implementation slices are documented in [Canonical Manufacturing Data Model](docs/domain-model-v1.md). Python dataclass models are implemented alongside the original prototype; database persistence, cross-record validation and end-to-end import workflows are still pending.
