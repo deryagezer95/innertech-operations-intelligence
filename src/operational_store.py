@@ -21,7 +21,7 @@ from domain_models import (
 from sales_order_importer import SalesOrderImportResult
 
 if TYPE_CHECKING:
-    from master_resolution import MasterResolutionPreview
+    from master_resolution import MasterResolutionPlan, MasterResolutionPreview
 
 
 SCHEMA_VERSION = 2
