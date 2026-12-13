@@ -1,14 +1,14 @@
 from action_queue import build_action_queue
 from data_loader import load_orders
+from decision_engine import calculate_decision
 from delivery_engine import calculate_days_until_delivery
 from operations_metrics import (
+    calculate_confirmed_on_track_orders,
     calculate_high_priority_orders,
-    calculate_no_risk,
     calculate_total_orders,
     calculate_upcoming_deliveries,
 )
 from priority_engine import calculate_priority
-from decision_engine import calculate_decision
 
 
 def describe_delivery_timing(order) -> str:
@@ -32,12 +32,12 @@ orders = load_orders()
 ) = build_action_queue(orders)
 
 total_orders = calculate_total_orders(orders)
-no_risk = calculate_no_risk(orders)
+confirmed_on_track = calculate_confirmed_on_track_orders(orders)
 upcoming_deliveries = calculate_upcoming_deliveries(orders)
 high_priority = calculate_high_priority_orders(orders)
 
 print("Total Orders:", total_orders)
-print("Confirmed On Track:", no_risk)
+print("Confirmed On Track:", confirmed_on_track)
 print("Upcoming Deliveries (next 3 days):", upcoming_deliveries)
 print("High Priority (7+ days late):", high_priority)
 
