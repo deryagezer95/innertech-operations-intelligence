@@ -116,3 +116,13 @@ These are potential future development areas and are not part of the current imp
 The product will be validated around a narrow operational problem before expanding its scope:
 
 **Service -> Productized Service -> AI Operations System -> SaaS Platform**
+
+
+## Pilot preparation
+
+The repository includes two working documents for a controlled business pilot:
+
+- [Pilot Readiness Guide](docs/pilot-readiness.md): data contract, privacy handling, preparation checklist, execution steps and completion evidence.
+- [Pilot Measurement Scorecard](docs/pilot-scorecard.md): manager review, risk precision/recall, false positives, missed risks, action usefulness and baseline comparison.
+
+These documents prepare the pilot; they do not mean that a live business pilot has already taken place.
