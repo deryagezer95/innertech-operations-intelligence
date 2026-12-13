@@ -28,7 +28,7 @@ The product complements existing ERP, MRP and MES systems. It is not intended to
 
 The first onboarding experience should let a user upload existing files, preview worksheets and columns, map source columns to InnerTech fields, review validation issues, and save a reusable mapping profile for the same source layout.
 
-Column-name inference may suggest mappings, but ambiguous mappings require user confirmation. The product must not imply that every workbook can be interpreted without configuration.
+Column-name inference may suggest mappings, but ambiguous mappings require user confirmation. The product must not imply that every workbook can be interpreted without configuration. Suggestions should be conservative and explainable: unknown labels remain unmatched, duplicate source headers are flagged, and competing source columns for one canonical field require user resolution.
 
 ### 3.2 Later connectors
 
@@ -207,11 +207,11 @@ For end-to-end product development, InnerTech should create and maintain its own
 
 ## 9. Current implementation checkpoint
 
-The current branch contains an earlier working command-line prototype plus an expanding canonical Python data-model layer. The local test run reported by the developer currently has 178 passing tests.
+The current branch contains an earlier working command-line prototype, an expanding canonical Python data-model layer, a standalone source-file inspector and a deterministic column-mapping suggestion module. The developer's last local test run reported 193 passing tests before the 15 field-mapper tests were added; the new suite has not yet been run locally.
 
 Implemented model groups include organization/customer/product, sales demand, production orders and operation flow, work centers and machines, calendars and downtime, BOM/material requirements, stock snapshots, suppliers and purchase orders, partial goods-receipt events, and source/import lineage.
 
-These are currently in-memory dataclasses. They are not yet connected to multi-sheet Excel/CSV parsing, a database, an import/mapping workflow, or the analysis engines described above. The existing order-to-delivery prototype remains separate and operational; no production/capacity/material risk analysis should be advertised as implemented until the relevant data pipeline and engines are connected and verified.
+The canonical records are currently in-memory dataclasses. The source inspector can preview CSV, TSV and multi-sheet XLSX structure, and the field mapper can suggest canonical fields from a curated English/Turkish alias list. These modules are not yet connected to each other, a user-confirmed mapping workflow, a database or an import pipeline. The analysis engines described above are also not yet built for the new canonical model. The existing order-to-delivery prototype remains separate and operational; no production/capacity/material risk analysis should be advertised as implemented until the relevant data pipeline and engines are connected and verified.
 
 The next implementation focus is flexible source ingestion: preview a workbook or CSV, map its fields to canonical fields, validate the rows, retain source lineage and produce a clear import result. The target workflow is not yet available in the application.
 
