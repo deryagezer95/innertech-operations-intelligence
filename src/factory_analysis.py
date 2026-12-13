@@ -171,6 +171,10 @@ class FactoryAnalysisReport:
     def material_shortage_count(self) -> int:
         return sum(item.status == "shortage" for item in self.material_findings)
 
+    @property
+    def overloaded_capacity_day_count(self) -> int:
+        return sum(item.status == "overloaded" for item in self.capacity_findings)
+
 
 class FactoryAnalysisError(ValueError):
     """Raised when the analysis input is incomplete or crosses company scope."""
