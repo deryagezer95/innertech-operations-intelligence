@@ -13,6 +13,11 @@ from operational_store import (
     OperationalStoreConflictError,
     OperationalStoreIntegrityError,
 )
+from master_resolution import (
+    MasterResolutionChoice,
+    MasterResolutionPlan,
+    build_master_resolution_plan,
+)
 from sales_order_importer import import_sales_orders
 
 
@@ -136,6 +141,38 @@ def prepare_store(store, *, company_id=COMPANY_ID, site_id=SITE_ID, code="MAIN")
     store.save_site(make_site(company_id, site_id, code))
 
 
+
+
+def save_with_default_plan(store, imported):
+    """Test helper that records an explicit choice for every imported master."""
+    preview = store.preview_master_resolution(imported)
+    choices = []
+    for item in (*preview.customers, *preview.products):
+        code_candidate = next(
+            (candidate for candidate in item.candidates if candidate.has_code_match),
+            None,
+        )
+        if code_candidate is not None:
+            choices.append(
+                MasterResolutionChoice(
+                    item.entity_type,
+                    item.incoming_id,
+                    "link_existing",
+                    code_candidate.existing_id,
+                )
+            )
+        else:
+            choices.append(
+                MasterResolutionChoice(
+                    item.entity_type,
+                    item.incoming_id,
+                    "create_new",
+                )
+            )
+    plan = build_master_resolution_plan(preview, tuple(choices))
+    return store.save_import(imported, resolution_plan=plan)
+
+
 def test_saves_company_and_site_and_reads_them_after_reopen(tmp_path):
     database = tmp_path / "operational.db"
     company = make_company()
@@ -184,7 +221,7 @@ def test_saves_all_import_records_and_preserves_decimal_and_source_rows(tmp_path
 
     with OperationalStore(database) as store:
         prepare_store(store)
-        saved = store.save_import(imported)
+        saved = save_with_default_plan(store, imported)
 
         assert saved.status == "saved"
         assert saved.inserted_customers == 1
@@ -479,7 +516,7 @@ def test_mapping_profiles_and_operational_records_can_share_one_database(tmp_pat
     with OperationalStore(database) as operational_store:
         prepare_store(operational_store)
         imported = make_import(tmp_path, profile=profile)
-        operational_store.save_import(imported)
+        save_with_default_plan(operational_store, imported)
 
     with MappingProfileStore(database) as reopened_profiles:
         restored = reopened_profiles.get_by_id(
