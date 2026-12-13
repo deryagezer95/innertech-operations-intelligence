@@ -57,7 +57,7 @@ def test_app_generates_report_for_valid_csv(tmp_path, capsys):
     output = capsys.readouterr().out
 
     assert exit_code == 0
-    assert "Total Orders: 1" in output
+    assert "Total orders: 1" in output
     assert "INNERTECH — OPERATIONAL REPORT" in output
     assert "PORTFOLIO OVERVIEW" in output
     assert "RECOMMENDED ACTIONS" in output
