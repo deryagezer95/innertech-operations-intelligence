@@ -42,7 +42,7 @@ Do not change the criteria halfway through the pilot to make the outcome look be
 
 ## 3. Order-level review log
 
-Create one row per order reviewed. Use anonymized order identifiers.
+Create one row per order reviewed. Use anonymized order identifiers. A fillable CSV starter is available at [Pilot Order Review Template](pilot-review-template.csv).
 
 | Order ID | Manager-confirmed condition | System classification | Correct? | Useful action? | False positive / missed risk? | Notes |
 |---|---|---|---|---|---|---|
