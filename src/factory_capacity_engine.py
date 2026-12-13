@@ -251,8 +251,68 @@ def _scheduled_operation_load(
         if standard_seconds <= 0:
             continue
 
+        total_load_minutes = standard_seconds / Decimal("60")
         operation_start = operation.planned_start.astimezone(timezone)
         operation_finish = operation.planned_finish.astimezone(timezone)
+
+        # An overdue but incomplete operation is backlog, not zero future load.
+        # Spread its remaining standard-time estimate across effective shifts in
+        # the requested planning horizon. This is not a finite reschedule.
+        if operation_finish.date() < horizon_start:
+            horizon_shifts = _shift_intervals(
+                calendar,
+                shifts,
+                horizon_start - timedelta(days=1),
+                horizon_end,
+            )
+            backlog_minutes_by_day = {
+                day: _total_minutes(_subtract(intervals, closures))
+                for day, intervals in horizon_shifts.items()
+                if horizon_start <= day <= horizon_end
+            }
+            backlog_minutes_by_day = {
+                day: minutes
+                for day, minutes in backlog_minutes_by_day.items()
+                if minutes > 0
+            }
+            total_backlog_window = sum(
+                backlog_minutes_by_day.values(), Decimal("0")
+            )
+            if total_backlog_window <= 0:
+                warnings.append(
+                    AnalysisCoverageWarning(
+                        code="overdue_operation_no_future_working_window",
+                        message=(
+                            f"Overdue incomplete operation {operation.id} has no "
+                            "effective working shift in the analysis horizon; its "
+                            "remaining load was not assigned to a day."
+                        ),
+                        entity_id=operation.id,
+                    )
+                )
+                continue
+
+            for day, scheduled_minutes in backlog_minutes_by_day.items():
+                loads[day] = loads.get(day, Decimal("0")) + (
+                    total_load_minutes * scheduled_minutes / total_backlog_window
+                )
+                evidence.setdefault(day, []).append(operation.id)
+
+            warnings.append(
+                AnalysisCoverageWarning(
+                    code="overdue_operation_backlog_estimated",
+                    message=(
+                        f"Overdue incomplete operation {operation.id} has "
+                        f"{remaining} units remaining. Its remaining routing-standard "
+                        "load was distributed proportionally across effective working "
+                        "shifts in the analysis horizon as a backlog estimate, not a "
+                        "committed reschedule."
+                    ),
+                    entity_id=operation.id,
+                )
+            )
+            continue
+
         shift_by_day = _shift_intervals(
             calendar,
             shifts,
@@ -285,7 +345,6 @@ def _scheduled_operation_load(
             )
             continue
 
-        total_load_minutes = standard_seconds / Decimal("60")
         for day, scheduled_minutes in minutes_by_day.items():
             if horizon_start <= day <= horizon_end:
                 loads[day] = loads.get(day, Decimal("0")) + (
@@ -678,9 +737,10 @@ def analyze_capacity(
                 explanation = (
                     f"{center.code} has {planned_load.quantize(Decimal('0.01'))} "
                     f"planned load minutes against {available_capacity.quantize(Decimal('0.01'))} "
-                    "available capacity minutes. Load is distributed proportionally "
-                    "over the operation's scheduled shift window; this is not a "
-                    "confirmed bottleneck."
+                    "available capacity minutes. Future-dated work follows its "
+                    "planned shift window; overdue open work is spread across effective "
+                    "shifts in the analysis horizon as a backlog estimate. This is not "
+                    "a finite reschedule or confirmed bottleneck."
                 )
                 if basis == "labor_hours":
                     explanation += (
