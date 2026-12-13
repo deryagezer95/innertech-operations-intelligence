@@ -210,6 +210,7 @@ def test_existing_version_one_database_is_migrated_to_alias_schema(tmp_path):
         store._connection.execute(
             "UPDATE operational_schema_info SET version = 1 WHERE id = 1"
         )
+        store._connection.commit()
 
     with OperationalStore(database) as migrated:
         version = migrated._connection.execute(
@@ -645,6 +646,15 @@ def test_explicit_master_links_apply_to_orders_and_persist_aliases(tmp_path):
             "link_existing",
             "link_existing",
         ]
+        audit = store.list_master_resolutions_for_batch(
+            incoming.import_batch.id,
+            company_id=COMPANY_ID,
+        )
+        assert len(audit) == 2
+        assert {item.resolved_entity_id for item in audit} == {
+            initial.customers[0].id,
+            initial.products[0].id,
+        }
 
 
 def test_persisted_aliases_are_suggested_on_later_imports(tmp_path):
