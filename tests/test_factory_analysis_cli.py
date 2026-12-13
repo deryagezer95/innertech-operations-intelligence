@@ -21,7 +21,7 @@ def test_cli_validates_persists_and_prints_factory_analysis(tmp_path, capsys):
     output = capsys.readouterr().out
     assert result == 0
     assert "INNERTECH — MANUFACTURING OPERATIONS INTELLIGENCE" in output
-    assert "Import status: imported" in output
+    assert "Import status: saved" in output
     assert "Canonical entities: 143" in output
     assert "Explicitly blocked operations: 1" in output
     assert "Materials with current-stock shortages: 2" in output
@@ -42,7 +42,7 @@ def test_cli_repeat_run_uses_idempotent_import_and_renders_again(tmp_path, capsy
 
     assert first_result == 0
     assert second_result == 0
-    assert "Import status: imported" in first_output
+    assert "Import status: saved" in first_output
     assert "Import status: already_imported" in second_output
     assert "WORK-CENTER CAPACITY — ESTIMATE" in second_output
 
