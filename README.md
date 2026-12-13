@@ -133,7 +133,7 @@ with MappingProfileStore("data/innertech.db") as store:
     )
 ```
 
-Local SQLite database files are ignored by Git. Keep customer data out of the repository and use the company-scoped methods when reading profiles. This is a local development persistence layer, not yet a multi-user database service. The user-facing mapping screen and the actual import of canonical business records are still pending.
+Local SQLite database files are ignored by Git. Keep customer data out of the repository and use the company-scoped methods when reading profiles. This is a local development persistence layer, not yet a multi-user database service. The user-facing mapping/import screen remains pending; the development importer and local operational persistence path are implemented.
 
 ## SQLite operational persistence (development module)
 
