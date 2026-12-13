@@ -493,7 +493,7 @@ def import_sales_orders(
             products_by_sku[product_key] = product
 
         order_key = order_number.casefold()
-        order_id = uuid5(profile.company_id, f"sales-order:{order_key}")
+        order_id = uuid5(profile.company_id, f"sales-order:{site_id}:{order_key}")
         header_signature = (
             customer.id,
             order_date,
