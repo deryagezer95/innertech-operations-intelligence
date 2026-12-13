@@ -142,3 +142,23 @@ def test_requires_downtime_event_to_reference_machine_or_work_center(tmp_path):
         and issue.field == "machine_id/work_center_id"
         for issue in result.issues
     )
+
+
+def test_reports_invalid_reference_date_as_a_data_issue(tmp_path):
+    workbook = _copy_reference_workbook(tmp_path)
+    workbook["ScenarioGuide"]["B3"] = "not-a-date"
+    path = tmp_path / "invalid-reference-date.xlsx"
+    workbook.save(path)
+    workbook.close()
+
+    result = inspect_factory_workbook(path)
+
+    assert not result.is_valid
+    assert result.reference_date is None
+    assert any(
+        issue.worksheet == "ScenarioGuide"
+        and issue.row_number == 3
+        and issue.field == "value"
+        and "valid ISO date" in issue.message
+        for issue in result.issues
+    )
