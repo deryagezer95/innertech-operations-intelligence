@@ -280,7 +280,7 @@ def import_sales_orders(
     field_indices = _mapped_fields(profile, source_batch.columns)
     checksum = _file_sha256(path)
     import_batch_id = UUID(bytes=hashlib.sha256(
-        (checksum + str(profile.id) + source_batch.sheet_name).encode("utf-8")
+        (checksum + str(profile.id) + str(site_id) + source_batch.sheet_name).encode("utf-8")
     ).digest()[:16], version=4)
 
     issues: list[ImportIssue] = []
