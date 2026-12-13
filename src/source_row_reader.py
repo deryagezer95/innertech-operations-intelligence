@@ -217,21 +217,27 @@ def _read_workbook(
         columns = _validate_header(raw_header)
         rows: list[SourceRow] = []
 
+        worksheet_max_column = worksheet.max_column or len(columns)
         for row_number, values in enumerate(
             worksheet.iter_rows(
                 min_row=header_row + 1,
-                max_col=len(columns),
+                max_col=worksheet_max_column,
                 values_only=True,
             ),
             start=header_row + 1,
         ):
             if _is_empty(values):
                 continue
+            if any(value is not None and str(value).strip() for value in values[len(columns):]):
+                raise SourceRowReaderError(
+                    f"Row {row_number} contains values beyond the selected header columns."
+                )
 
+            aligned_values = values[: len(columns)]
             rows.append(
                 SourceRow(
                     row_number=row_number,
-                    values=tuple(_cell_to_text(value) for value in values),
+                    values=tuple(_cell_to_text(value) for value in aligned_values),
                 )
             )
 
