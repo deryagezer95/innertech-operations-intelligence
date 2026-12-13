@@ -196,12 +196,13 @@ The delivery-health categories are mutually exclusive in the report, so their co
 
 This is a **technical prototype**, not a production-ready SaaS product. The current version:
 
-- Uses a local CSV file as its data source.
-- Runs as a command-line application.
+- Uses a CSV file for the original order prototype and a fixed-schema, synthetic XLSX reference workbook for the manufacturing demo; general customer-workbook onboarding is not yet available.
+- Runs through command-line workflows; there is no manager-facing web interface yet.
+- Uses local SQLite for operational and mapping-profile persistence; this is not a multi-user or production database service.
 - Does not yet connect to email, ERP, CRM or external business systems.
-- Uses local SQLite for confirmed mapping profiles and the first canonical sales-order persistence slice; this is not yet a multi-user or production database service.
-- Does not yet include AI-based document extraction, a web interface or automated notifications.
+- Does not yet include AI-based document extraction or automated notifications.
 - Provides rule-based operational analysis; it does not make decisions or take actions on behalf of a business.
+- Has no configured GitHub Actions CI workflow; the latest 402-test verification was run locally.
 
 These are potential future development areas and are not part of the current implemented feature set.
 
@@ -381,6 +382,6 @@ Production-flow findings use recorded operation status, sequence, planned finish
 
 Material availability compares unallocated production requirements with the latest on-hand stock snapshots less recorded reservations. Open purchase-order lines and receipts are shown separately as inbound evidence; promised quantities are not counted as stock until received. Missing inventory snapshots or incompatible units produce coverage warnings instead of a guessed shortage.
 
-The first capacity slice expands recurring shifts into timezone-aware dates, applies recognized full-closure calendar exceptions, and subtracts recorded downtime. Machine-specific downtime removes one machine's share of a machine-hour work center; it does not shut down the entire center. Remaining operation load is estimated from routing setup/cycle seconds and operation quantities, then distributed proportionally across the operation's planned working-shift window. This is a work-center planning estimate, not finite machine scheduling or confirmed bottleneck diagnosis. The source model does not record breaks, crew headcount, or an explicit routing-time basis, so those assumptions appear as coverage warnings. The user confirmed 392 tests passed, including nine focused capacity tests.
+The first capacity slice expands recurring shifts into timezone-aware dates, applies recognized full-closure calendar exceptions, and subtracts recorded downtime. Machine-specific downtime removes one machine's share of a machine-hour work center; it does not shut down the entire center. Future-dated operation load is distributed across the operation's planned working-shift window; overdue incomplete operations are carried into the analysis horizon as a separate backlog estimate. This remains a work-center planning estimate, not finite machine scheduling or confirmed bottleneck diagnosis. The source model does not record breaks, crew headcount, or an explicit routing-time basis, so those assumptions appear as coverage warnings. The user confirmed 402 tests passed for the integrated prototype.
 
 The local end-to-end runner in scripts/run_factory_analysis.py validates the synthetic reference workbook, persists its canonical records, runs production-flow, material, capacity and order-level delivery-risk analyses, and prints a management-oriented report with evidence counts and coverage limitations. The Order Risk Engine links sales orders to production demand, aggregates blocked/overdue/queued operations, material-shortage exposure and overloaded-capacity evidence, then produces deterministic risk bands and recommended actions. These are explainable rules, not probabilities or promised completion dates. The user verified the integrated project locally with 402 passing tests.
