@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid5
@@ -628,6 +629,33 @@ class FactoryDatasetStore(OperationalStore):
                 "received_qty": str(record.received_qty), "uom": record.uom,
             })
         return inserted
+
+    def save_factory_workbook(
+        self,
+        source_path: str | Path,
+        *,
+        imported_at: datetime | None = None,
+    ) -> FactoryDatasetSaveResult:
+        """Hash, validate, convert and transactionally persist one factory workbook."""
+        path = Path(source_path)
+        digest = hashlib.sha256()
+        try:
+            with path.open("rb") as source_file:
+                for chunk in iter(lambda: source_file.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        except OSError as exc:
+            raise OperationalStoreError(
+                f"Unable to read factory workbook '{path}': {exc}"
+            ) from exc
+
+        from factory_dataset_adapter import load_factory_dataset
+
+        dataset = load_factory_dataset(str(path))
+        return self.save_factory_dataset(
+            dataset,
+            source_checksum=f"sha256:{digest.hexdigest()}",
+            imported_at=imported_at,
+        )
 
     def save_factory_dataset(
         self,
