@@ -241,3 +241,77 @@ class RoutingOperation:
         _require_non_negative(self.setup_time_seconds, "setup_time_seconds")
         _require_non_negative(self.cycle_time_seconds, "cycle_time_seconds")
         _require_text(self.output_uom, "output_uom")
+
+
+def _require_aware_datetime(value: datetime | None, field_name: str) -> None:
+    if value is None:
+        return
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{field_name} must include timezone information.")
+
+
+@dataclass(frozen=True)
+class WorkOrderOperation:
+    production_order_id: UUID
+    routing_operation_id: UUID
+    sequence: int
+    work_center_id: UUID
+    planned_qty: Decimal
+    completed_qty: Decimal
+    status: str
+    machine_id: UUID | None = None
+    planned_start: datetime | None = None
+    planned_finish: datetime | None = None
+    actual_start: datetime | None = None
+    actual_finish: datetime | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        if self.sequence <= 0:
+            raise ValueError("sequence must be greater than zero.")
+        _require_positive(self.planned_qty, "planned_qty")
+        _require_non_negative(self.completed_qty, "completed_qty")
+        if self.completed_qty > self.planned_qty:
+            raise ValueError("completed_qty cannot exceed planned_qty.")
+        _require_text(self.status, "status")
+
+        timestamps = (
+            ("planned_start", self.planned_start),
+            ("planned_finish", self.planned_finish),
+            ("actual_start", self.actual_start),
+            ("actual_finish", self.actual_finish),
+        )
+        for field_name, value in timestamps:
+            _require_aware_datetime(value, field_name)
+
+        if (
+            self.planned_start is not None
+            and self.planned_finish is not None
+            and self.planned_finish < self.planned_start
+        ):
+            raise ValueError("planned_finish cannot be before planned_start.")
+        if (
+            self.actual_start is not None
+            and self.actual_finish is not None
+            and self.actual_finish < self.actual_start
+        ):
+            raise ValueError("actual_finish cannot be before actual_start.")
+
+
+@dataclass(frozen=True)
+class OperationEvent:
+    work_order_operation_id: UUID
+    event_type: str
+    occurred_at: datetime
+    quantity: Decimal | None = None
+    reason_code: str | None = None
+    notes: str | None = None
+    id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        _require_text(self.event_type, "event_type")
+        _require_aware_datetime(self.occurred_at, "occurred_at")
+        if self.quantity is not None:
+            _require_non_negative(self.quantity, "quantity")
+        if self.reason_code is not None:
+            _require_text(self.reason_code, "reason_code")
