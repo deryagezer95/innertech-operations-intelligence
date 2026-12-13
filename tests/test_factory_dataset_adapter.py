@@ -27,6 +27,8 @@ def test_converts_all_factory_sheets_into_typed_domain_records(tmp_path):
     assert dataset.reference_date == REFERENCE_DATE
     assert dataset.source_file_name == "factory.xlsx"
     assert dataset.entity_count == 143
+    assert len(dataset.source_rows) == 154
+    assert sum(row.entity_id is not None for row in dataset.source_rows) == 143
     assert len(dataset.companies) == 1
     assert len(dataset.sites) == 1
     assert len(dataset.customers) == 5
