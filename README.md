@@ -102,6 +102,18 @@ The `field_mapper.py` module suggests canonical fields for known English and Tur
 
 The `source_mapping_preview.py` module connects these two steps. A caller can inspect a file and receive mapping suggestions for each worksheet in one operation. The `mapping_profile_builder.py` module then turns explicit, validated user choices into an in-memory `MappingProfile`. Suggestions are never auto-accepted. There is not yet a user interface, persistent profile storage or a canonical-record import workflow.
 
+## Source rows and canonical sales-order import (development modules)
+
+The `source_row_reader.py` module reads all non-empty rows from one explicitly selected CSV, TSV or XLSX worksheet. The caller supplies the confirmed header row and, for Excel, the worksheet name. It retains physical source row numbers, handles UTF-8 BOM files, detects duplicate/blank headers and rejects extra values beyond the selected header.
+
+The `sales_order_importer.py` module applies a confirmed `MappingProfile` to the selected worksheet and produces canonical `Customer`, `Product`, `SalesOrder` and `SalesOrderLine` records, along with an `ImportBatch`, row-level validation issues and `SourceRecord` provenance.
+
+The first import slice requires explicit mappings for order number/date/delivery date/status/currency, customer code/name, product SKU/name/type/base unit, quantity and sales-line unit. Line number and unit price are optional. If line number is not mapped, it is assigned by row order within each order. Dates must be ISO date/datetime values; decimal quantities and prices use a dot decimal separator.
+
+Imports are all-or-nothing at the canonical-record result level: any validation issue marks the batch as rejected and returns no business records, while source-row provenance and issues remain available for review. IDs for customers, products, orders, lines, batches and source rows are deterministic for the same company/site/file/profile inputs, providing a basis for later duplicate-import handling.
+
+This module returns an **in-memory validated import result**. It does not yet save business records or import batches to SQLite, resolve existing customer/product masters, or reconcile previously imported records. The SQLite store is currently for mapping profiles only.
+
 ## Confirmed mapping profiles and local persistence (development modules)
 
 The `mapping_profile_builder.py` module converts explicit source-column/canonical-field choices into the `MappingProfile` data model. It validates that selected source columns exist on the chosen worksheet, that source headers are not ambiguous, and that canonical targets are not duplicated. Suggested mappings are never auto-accepted.
