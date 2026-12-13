@@ -409,6 +409,42 @@ def analyze_capacity(
 
         calendar = calendars[0]
         shifts = shifts_by_calendar.get(calendar.id, ())
+        warnings.append(
+            AnalysisCoverageWarning(
+                code="shift_breaks_not_modelled",
+                message=(
+                    f"Work calendar '{calendar.name}' contains shift intervals but no "
+                    "break schedule; gross shift time is used."
+                ),
+                entity_id=calendar.id,
+            )
+        )
+        warnings.append(
+            AnalysisCoverageWarning(
+                code="routing_time_basis_assumed",
+                message=(
+                    f"Routing setup/cycle seconds for work center {center.code} are "
+                    "assumed to share the work center's capacity basis; the model has "
+                    "no separate time-basis field."
+                ),
+                entity_id=center.id,
+            )
+        )
+        if basis == "machine_hours" and any(
+            operation.work_center_id == center.id and operation.machine_id is not None
+            for operation in data.work_order_operations
+        ):
+            warnings.append(
+                AnalysisCoverageWarning(
+                    code="machine_assignments_not_finite_scheduled",
+                    message=(
+                        f"Work center {center.code} load is compared with pooled "
+                        "work-center capacity; explicit machine assignments are not "
+                        "treated as fixed machine-level schedules."
+                    ),
+                    entity_id=center.id,
+                )
+            )
         if not shifts:
             message = f"Work calendar '{calendar.name}' has no shift records."
             warnings.append(
