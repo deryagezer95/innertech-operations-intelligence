@@ -1,6 +1,6 @@
 # InnerTech Canonical Manufacturing Data Model — v1
 
-**Status:** Architecture specification with an in-progress implementation. Python dataclass models exist for the organization, demand, production, capacity, materials/procurement and source-lineage entities described below. CSV/TSV/XLSX inspection, selected-sheet reading, mapping confirmation and the first sales-order import workflow are implemented. Local SQLite persistence now covers Company, Site, Customer, Product, SalesOrder, SalesOrderLine, ImportBatch and SourceRecord; the wider manufacturing entity families remain in-memory.
+**Status:** Architecture specification with an in-progress implementation. Python dataclass models exist for the organization, demand, production, capacity, materials/procurement and source-lineage entities described below. CSV/TSV/XLSX inspection, selected-sheet reading, mapping confirmation, the first sales-order import workflow and its initial local persistence are implemented. A non-mutating customer/product master-review preview and explicit choice-plan validation are also implemented; applying those choices to imports and persisting aliases remain pending. The wider manufacturing entity families remain in-memory.
 
 ## 1. Design objectives
 
@@ -213,7 +213,9 @@ Do not build every entity at once. Implement the model in verified slices while 
 - [x] First sales-order import slice: Customer, Product, SalesOrder and SalesOrderLine construction, row-level validation and ImportBatch/SourceRecord creation in memory.
 - [x] Local SQLite persistence for Company, Site, Customer, Product, SalesOrder, SalesOrderLine, ImportBatch and SourceRecord, with company/site checks, relational constraints and transactional writes.
 - [x] Exact repeat-import detection using deterministic batch identity; reuse unchanged canonical records across different source files and reject changed values without overwriting.
-- [ ] Interactive existing-master matching, explicit change review/update workflows, direct source-row-to-canonical-record links and complete reproducible import orchestration.
+- [x] Non-mutating customer/product master-resolution preview against company-scoped persisted records, with exact normalized match rules and ambiguity indicators.
+- [x] Validation of explicit link-existing/create-new choices; suggestions are never auto-accepted.
+- [ ] Apply approved master choices to import writes, persist source-system external-code/SKU aliases, provide change review/update workflows, link source rows directly to canonical records and complete reproducible import orchestration.
 
 ## 8. Explicit compatibility rule
 
@@ -235,8 +237,8 @@ The repository retains the original single-order CSV loader, rule-based delivery
 - GoodsReceipt and GoodsReceiptLine for partial supplier deliveries.
 - SourceSystem, MappingProfile, ImportBatch and SourceRecord for source lineage.
 
-The user confirmed 297 tests passed after the source-row reader fixes. The initial operational SQLite persistence layer and its 18 new tests have since been committed; local verification of this new layer is pending.
+The user confirmed 316 tests passed after the initial operational SQLite persistence layer was added. The master-resolution preview, its 20 collected tests and one additional store-integration test have since been committed; local verification of these additions is pending. The expected suite total is 337 tests.
 
-Implemented alongside the canonical models: structural inspection of CSV, TSV and multi-sheet XLSX files; deterministic English/Turkish column-mapping suggestions; per-worksheet mapping previews; explicit confirmation validation; local SQLite persistence for confirmed mapping profiles; full selected-worksheet row reading with selected-header delimiter detection and Excel sheet/date handling; a first sales-order import adapter; and a local SQLite operational store for Company, Site, Customer, Product, SalesOrder, SalesOrderLine, ImportBatch and SourceRecord. The operational store enforces the first company/site relationships, saves each validated import transactionally, recognizes exact repeat imports and refuses silent overwrites when existing canonical values change. Still not implemented: user-facing mapping/import UI, interactive master-data matching and change approval, direct source-row-to-canonical-record links, a synthetic end-to-end factory dataset, production-flow/capacity/material intelligence engines, manager-facing application and production-grade access/security controls.
+Implemented alongside the canonical models: structural inspection of CSV, TSV and multi-sheet XLSX files; deterministic English/Turkish column-mapping suggestions; per-worksheet mapping previews; explicit confirmation validation; local SQLite persistence for confirmed mapping profiles; full selected-worksheet row reading with selected-header delimiter detection and Excel sheet/date handling; a first sales-order import adapter; and a local SQLite operational store for Company, Site, Customer, Product, SalesOrder, SalesOrderLine, ImportBatch and SourceRecord. The operational store enforces the first company/site relationships, saves each validated import transactionally, recognizes exact repeat imports and refuses silent overwrites when existing canonical values change. Still not implemented: applying confirmed master-resolution plans to import writes, external-code/SKU alias persistence, user-facing mapping/import/review UI, change approval and update workflows, direct source-row-to-canonical-record links, a synthetic end-to-end factory dataset, production-flow/capacity/material intelligence engines, manager-facing application and production-grade access/security controls.
 
 This document is the v1 design contract and an implementation status snapshot. Model availability must not be confused with a complete operational capability.
