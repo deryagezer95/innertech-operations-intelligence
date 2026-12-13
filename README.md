@@ -127,3 +127,10 @@ The repository includes two working documents for a controlled business pilot:
 - [Pilot Order Review Template](docs/pilot-review-template.csv): a fillable, anonymized order-level review log.
 
 These documents prepare the pilot; they do not mean that a live business pilot has already taken place.
+
+## Product architecture
+
+The next product direction is **Manufacturing Operations Intelligence**: an intelligence layer that connects existing business data and explains order, production-flow, capacity, machine and material risks.
+
+The architecture and staged development target are documented in [Product Architecture](docs/product-architecture.md). This is a roadmap, not a statement that these capabilities are already implemented.
+
