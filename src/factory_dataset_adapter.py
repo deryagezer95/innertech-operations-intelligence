@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, TypeVar
@@ -52,6 +53,18 @@ class FactoryScenarioCase:
 
 
 @dataclass(frozen=True)
+class FactorySourceRow:
+    """One original worksheet row retained for import lineage and audit."""
+
+    worksheet: str
+    row_number: int
+    source_record_key: str | None
+    entity_type: str | None
+    entity_id: UUID | None
+    raw_payload: str
+
+
+@dataclass(frozen=True)
 class FactoryDataset:
     """Typed, in-memory representation of the validated reference workbook.
 
@@ -62,6 +75,7 @@ class FactoryDataset:
 
     source_file_name: str
     reference_date: date
+    source_rows: tuple[FactorySourceRow, ...]
     scenario_metadata: tuple[tuple[str, str], ...]
     scenario_cases: tuple[FactoryScenarioCase, ...]
     companies: tuple[Company, ...]
@@ -285,6 +299,72 @@ def build_factory_dataset(preview: FactoryWorkbookPreview) -> FactoryDataset:
         )
         for row in _records(preview, "ScenarioCases")
     )
+
+    source_entity_types = {
+        "Company": "company",
+        "Sites": "site",
+        "Customers": "customer",
+        "Products": "product",
+        "SalesOrders": "sales_order",
+        "SalesOrderLines": "sales_order_line",
+        "ProductionOrders": "production_order",
+        "ProductionOrderDemand": "production_order_demand",
+        "WorkCenters": "work_center",
+        "Machines": "machine",
+        "Routings": "routing",
+        "RoutingOperations": "routing_operation",
+        "WorkOrderOperations": "work_order_operation",
+        "OperationEvents": "operation_event",
+        "WorkCalendars": "work_calendar",
+        "Shifts": "shift",
+        "CalendarExceptions": "calendar_exception",
+        "DowntimeEvents": "downtime_event",
+        "Materials": "material",
+        "BOMs": "bill_of_materials",
+        "BOMLines": "bill_of_material_line",
+        "MaterialRequirements": "material_requirement",
+        "InventoryLocations": "inventory_location",
+        "InventoryBalances": "inventory_balance",
+        "Suppliers": "supplier",
+        "PurchaseOrders": "purchase_order",
+        "PurchaseOrderLines": "purchase_order_line",
+        "GoodsReceipts": "goods_receipt",
+        "GoodsReceiptLines": "goods_receipt_line",
+    }
+    source_rows: list[FactorySourceRow] = []
+    from factory_workbook_reader import PRIMARY_KEYS
+
+    for sheet in preview.worksheets:
+        key_field = PRIMARY_KEYS.get(sheet.name)
+        entity_type = source_entity_types.get(sheet.name)
+        for row in sheet.records:
+            source_key = (
+                str(row.get(key_field)).strip()
+                if key_field and not _blank(row.get(key_field))
+                else None
+            )
+            entity_id = (
+                _uuid(sheet.name, source_key)
+                if entity_type is not None and source_key is not None
+                else None
+            )
+            raw_payload = json.dumps(
+                dict(row.values),
+                ensure_ascii=False,
+                sort_keys=True,
+                default=lambda value: value.isoformat()
+                if hasattr(value, "isoformat") else str(value),
+            )
+            source_rows.append(
+                FactorySourceRow(
+                    worksheet=sheet.name,
+                    row_number=row.row_number,
+                    source_record_key=source_key,
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    raw_payload=raw_payload,
+                )
+            )
 
     companies = tuple(
         _construct("Company", row, Company,
@@ -629,6 +709,7 @@ def build_factory_dataset(preview: FactoryWorkbookPreview) -> FactoryDataset:
     return FactoryDataset(
         source_file_name=preview.file_name,
         reference_date=preview.reference_date,
+        source_rows=tuple(source_rows),
         scenario_metadata=metadata,
         scenario_cases=scenario_cases,
         companies=companies,
@@ -681,6 +762,7 @@ __all__ = [
     "FactoryDataset",
     "FactoryDatasetConversionError",
     "FactoryScenarioCase",
+    "FactorySourceRow",
     "build_factory_dataset",
     "load_factory_dataset",
 ]
