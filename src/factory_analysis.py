@@ -30,6 +30,7 @@ from domain_models import (
 )
 
 Severity = Literal["high", "medium", "low"]
+OrderRiskLevel = Literal["high", "medium", "low", "insufficient_data"]
 MaterialStatus = Literal["shortage", "covered", "insufficient_data"]
 CapacityStatus = Literal["overloaded", "within_capacity", "no_scheduled_capacity", "insufficient_data"]
 
@@ -145,13 +146,38 @@ class CapacityDayFinding:
 
 
 @dataclass(frozen=True)
+class OrderRiskFinding:
+    """Rule-based, explainable delivery-risk view for one customer order."""
+
+    sales_order_id: UUID
+    order_number: str
+    requested_delivery_date: date
+    risk_level: OrderRiskLevel
+    linked_production_numbers: tuple[str, ...]
+    overdue_operation_count: int
+    blocked_operation_count: int
+    queued_dependency_count: int
+    material_shortage_exposures: tuple[str, ...]
+    material_data_gaps: tuple[str, ...]
+    overloaded_capacity_days: tuple[date, ...]
+    risk_reasons: tuple[str, ...]
+    recommended_actions: tuple[str, ...]
+    evidence_record_ids: tuple[UUID, ...]
+
+
+@dataclass(frozen=True)
 class FactoryAnalysisReport:
     company_id: UUID
     reference_date: date
     production_findings: tuple[ProductionFlowFinding, ...]
     material_findings: tuple[MaterialAvailabilityFinding, ...]
     capacity_findings: tuple[CapacityDayFinding, ...]
+    order_risk_findings: tuple[OrderRiskFinding, ...]
     coverage_warnings: tuple[AnalysisCoverageWarning, ...]
+
+    @property
+    def high_risk_order_count(self) -> int:
+        return sum(item.risk_level == "high" for item in self.order_risk_findings)
 
     @property
     def blocked_operation_count(self) -> int:
@@ -683,12 +709,21 @@ def analyze_factory(
     capacity, capacity_warnings = analyze_capacity(
         data, planning_start=planning_start, horizon_days=horizon_days
     )
+    from order_risk_engine import analyze_order_risk
+
+    order_risks = analyze_order_risk(
+        data,
+        production_findings=production,
+        material_findings=materials,
+        capacity_findings=capacity,
+    )
     return FactoryAnalysisReport(
         company_id=data.company_id,
         reference_date=data.reference_date,
         production_findings=production,
         material_findings=materials,
         capacity_findings=capacity,
+        order_risk_findings=order_risks,
         coverage_warnings=(*material_warnings, *capacity_warnings),
     )
 
@@ -701,6 +736,7 @@ __all__ = [
     "FactoryAnalysisReport",
     "MaterialAvailabilityFinding",
     "MaterialInboundEvidence",
+    "OrderRiskFinding",
     "ProductionFlowFinding",
     "analyze_factory",
     "analyze_material_availability",
