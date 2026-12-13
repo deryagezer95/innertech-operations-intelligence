@@ -142,7 +142,7 @@ def test_customer_code_and_name_matching_is_case_and_whitespace_insensitive(tmp_
     )
 
     reasons = preview.customers[0].candidates[0].match_reasons
-    assert reasons == ("external_code_match",)
+    assert reasons == ("external_code_match", "name_match")
 
 
 def test_customer_can_be_suggested_by_exact_name_with_different_code(tmp_path):
@@ -163,8 +163,8 @@ def test_customer_can_be_suggested_by_exact_name_with_different_code(tmp_path):
 
 
 def test_multiple_customer_name_matches_are_marked_ambiguous(tmp_path):
-    first = Customer(UUID(int=5113), COMPANY_ID, "C-OLD-1", "Adana Makine")
-    second = Customer(UUID(int=5114), COMPANY_ID, "C-OLD-2", "Adana Makine")
+    first = Customer(id=UUID(int=5113), company_id=COMPANY_ID, external_code="C-OLD-1", name="Adana Makine")
+    second = Customer(id=UUID(int=5114), company_id=COMPANY_ID, external_code="C-OLD-2", name="Adana Makine")
     _, preview = make_preview(
         tmp_path,
         existing_customers=(second, first),
@@ -180,8 +180,8 @@ def test_multiple_customer_name_matches_are_marked_ambiguous(tmp_path):
 
 
 def test_exact_customer_code_candidate_is_ranked_before_name_only_candidate(tmp_path):
-    code_match = Customer(UUID(int=5115), COMPANY_ID, "C-NEW", "Old Name")
-    name_match = Customer(UUID(int=5116), COMPANY_ID, "C-OTHER", "Adana Makine")
+    code_match = Customer(id=UUID(int=5115), company_id=COMPANY_ID, external_code="C-NEW", name="Old Name")
+    name_match = Customer(id=UUID(int=5116), company_id=COMPANY_ID, external_code="C-OTHER", name="Adana Makine")
     _, preview = make_preview(
         tmp_path,
         existing_customers=(name_match, code_match),
@@ -232,8 +232,8 @@ def test_product_matches_by_exact_normalized_identity_with_different_sku(tmp_pat
 @pytest.mark.parametrize(
     "existing",
     [
-        Product(UUID(int=5122), COMPANY_ID, "OLD-1", "Pump", "raw_material", "EA"),
-        Product(UUID(int=5123), COMPANY_ID, "OLD-2", "Pump", "finished_good", "KG"),
+        Product(id=UUID(int=5122), company_id=COMPANY_ID, sku="OLD-1", name="Pump", product_type="raw_material", base_uom="EA"),
+        Product(id=UUID(int=5123), company_id=COMPANY_ID, sku="OLD-2", name="Pump", product_type="finished_good", base_uom="KG"),
     ],
 )
 def test_product_name_alone_does_not_create_a_candidate(tmp_path, existing):
@@ -261,10 +261,10 @@ def test_unmatched_records_are_not_auto_created_or_auto_linked(tmp_path):
 def test_preview_rejects_existing_records_from_another_company(tmp_path):
     imported = make_import(tmp_path)
     other_company_customer = Customer(
-        UUID(int=5190),
-        UUID(int=5191),
-        "C-NEW",
-        "Adana Makine",
+        id=UUID(int=5190),
+        company_id=UUID(int=5191),
+        external_code="C-NEW",
+        name="Adana Makine",
     )
 
     with pytest.raises(MasterResolutionError, match="belong to the import company"):
@@ -289,10 +289,12 @@ def test_preview_rejects_a_rejected_import(tmp_path):
 
 def test_explicit_choices_can_link_customer_and_product(tmp_path):
     existing_customer = Customer(
-        UUID(int=5130), COMPANY_ID, "C-OLD", "Adana Makine"
+        id=UUID(int=5130), company_id=COMPANY_ID,
+        external_code="C-OLD", name="Adana Makine"
     )
     existing_product = Product(
-        UUID(int=5131), COMPANY_ID, "P-OLD", "Pump", "finished_good", "EA"
+        id=UUID(int=5131), company_id=COMPANY_ID, sku="P-OLD",
+        name="Pump", product_type="finished_good", base_uom="EA"
     )
     _, preview = make_preview(
         tmp_path,
@@ -341,7 +343,8 @@ def test_explicit_create_new_choices_are_valid_when_there_are_no_code_conflicts(
 
 def test_every_imported_master_requires_one_explicit_choice(tmp_path):
     existing_customer = Customer(
-        UUID(int=5140), COMPANY_ID, "C-NEW", "Adana Makine"
+        id=UUID(int=5140), company_id=COMPANY_ID,
+        external_code="C-NEW", name="Adana Makine"
     )
     _, preview = make_preview(
         tmp_path,
@@ -387,7 +390,8 @@ def test_cannot_link_to_a_record_that_was_not_a_candidate(tmp_path):
 
 def test_exact_code_match_cannot_be_ignored_by_creating_a_duplicate_master(tmp_path):
     existing = Customer(
-        UUID(int=5160), COMPANY_ID, "C-NEW", "Adana Makine"
+        id=UUID(int=5160), company_id=COMPANY_ID,
+        external_code="C-NEW", name="Adana Makine"
     )
     _, preview = make_preview(
         tmp_path,
@@ -434,7 +438,8 @@ def test_resolution_choices_for_unknown_incoming_records_are_rejected(tmp_path):
 
 def test_candidate_preview_never_counts_as_an_accepted_resolution(tmp_path):
     existing = Customer(
-        UUID(int=5170), COMPANY_ID, "C-NEW", "Adana Makine"
+        id=UUID(int=5170), company_id=COMPANY_ID,
+        external_code="C-NEW", name="Adana Makine"
     )
     _, preview = make_preview(
         tmp_path,
