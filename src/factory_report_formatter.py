@@ -139,8 +139,10 @@ def format_factory_analysis_report(
     lines.extend(
         [
             "",
-            "Interpretation: capacity load is distributed over each operation's "
-            "planned working-shift window. This is a planning estimate, not finite "
+            "Interpretation: future-dated operation load follows its planned "
+            "working-shift window. Overdue incomplete operations are distributed "
+            "proportionally across effective working shifts in the analysis horizon "
+            "as a backlog estimate, not a committed reschedule. This is not finite "
             "machine scheduling or confirmation of a bottleneck. Open purchase "
             "orders are inbound evidence, not on-hand inventory.",
         ]
