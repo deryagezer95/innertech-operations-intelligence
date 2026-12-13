@@ -566,6 +566,17 @@ def analyze_capacity(
                         entity_id=event.id,
                     )
                 )
+            elif not machine.active:
+                warnings.append(
+                    AnalysisCoverageWarning(
+                        code="downtime_on_inactive_machine",
+                        message=(
+                            f"Downtime event {event.id} references inactive machine "
+                            f"{machine.code}; it was not subtracted from active capacity."
+                        ),
+                        entity_id=event.id,
+                    )
+                )
             else:
                 machine_downtime.setdefault(event.machine_id, []).append(event)
 
