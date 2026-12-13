@@ -176,3 +176,65 @@ def test_production_order_requires_planned_quantity_greater_than_zero():
             Decimal("0"),
             "planned",
         )
+
+
+def test_work_center_belongs_to_site_and_has_capacity_unit():
+    company = Company("Factory", "TRY", "Europe/Istanbul")
+    site = Site(company.id, "S1", "Main Plant", "Europe/Istanbul")
+    center = WorkCenter(site.id, "WC-CUT", "Cutting", "machine_hours")
+
+    assert isinstance(center.id, UUID)
+    assert center.site_id == site.id
+    assert center.capacity_uom == "machine_hours"
+    assert center.active is True
+
+
+def test_work_center_rejects_blank_capacity_unit():
+    with pytest.raises(ValueError, match="capacity_uom"):
+        WorkCenter(UUID(int=1), "WC-01", "Cutting", "  ")
+
+
+def test_machine_is_assigned_to_a_work_center():
+    company = Company("Factory", "TRY", "Europe/Istanbul")
+    site = Site(company.id, "S1", "Main Plant", "Europe/Istanbul")
+    center = WorkCenter(site.id, "WC-CUT", "Cutting", "machine_hours")
+    machine = Machine(
+        site_id=site.id,
+        work_center_id=center.id,
+        code="CNC-01",
+        name="CNC Cutter 1",
+        machine_type="cnc",
+    )
+
+    assert machine.site_id == site.id
+    assert machine.work_center_id == center.id
+    assert machine.active is True
+
+
+def test_machine_rejects_blank_machine_type():
+    with pytest.raises(ValueError, match="machine_type"):
+        Machine(
+            UUID(int=1),
+            UUID(int=2),
+            "M-01",
+            "Machine One",
+            "  ",
+        )
+
+
+def test_inactive_machine_and_work_center_are_preserved():
+    site_id = UUID(int=1)
+    center = WorkCenter(
+        site_id, "WC-OLD", "Retired Cell", "machine_hours", active=False
+    )
+    machine = Machine(
+        site_id,
+        center.id,
+        "M-OLD",
+        "Retired Machine",
+        "lathe",
+        active=False,
+    )
+
+    assert center.active is False
+    assert machine.active is False
